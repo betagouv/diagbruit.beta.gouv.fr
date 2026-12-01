@@ -108,8 +108,6 @@ class StrapiResource(ConfigurableResource):
             )
         return matches[0] if matches else None
 
-    # ----------------------------------------------------------------- writes
-
     def create_document(
         self, collection: str, data: dict[str, Any], *, status: Status
     ) -> dict[str, Any]:
