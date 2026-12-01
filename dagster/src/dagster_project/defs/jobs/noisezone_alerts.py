@@ -104,7 +104,11 @@ def promote_noisezone_alerts(
         if config.dry_run:
             context.log.warning("Blocking problems found: a real run would write nothing.")
         else:
-            raise Failure("Blocking problems found: nothing was written.", metadata=metadata)
+            raise Failure(
+                "Blocking problems found: nothing was written.\n"
+                + "\n".join(_blocking_lines(plan)),
+                metadata=metadata,
+            )
 
     if config.dry_run or not plan.writes:
         context.add_output_metadata(metadata)
@@ -151,6 +155,16 @@ def noisezone_alerts_promote_job():
 
 def _host(url: str) -> str:
     return (urlparse(url).hostname or "").lower()
+
+
+def _blocking_lines(plan: SyncPlan) -> list[str]:
+    lines = [
+        f"- {slug}: requested but not published on the source"
+        for slug in plan.missing_in_source
+    ]
+    for slug, problems in sorted(plan.invalid.items()):
+        lines += [f"- {slug}: {problem}" for problem in problems]
+    return lines
 
 
 def _summary(plan: SyncPlan) -> dict[str, int]:

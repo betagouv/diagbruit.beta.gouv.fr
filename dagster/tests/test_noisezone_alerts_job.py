@@ -159,6 +159,17 @@ def test_blocking_problem_fails_a_real_run_without_any_write(s3_put):
     assert not result.success
     assert target._writes == []
     s3_put.assert_not_called()
+    failure = result.failure_data_for_node("promote_noisezone_alerts")
+    assert "- bad: `label` inconnu" in failure.user_failure_data.description
+
+
+def test_missing_slug_is_named_in_the_failure(s3_put):
+    source, target = make([alert("a")], [])
+
+    result = run(source, target, raise_on_error=False, dry_run=False, slugs=["nope"])
+
+    failure = result.failure_data_for_node("promote_noisezone_alerts")
+    assert "- nope: requested but not published on the source" in failure.user_failure_data.description
 
 
 def test_blocking_problem_only_warns_in_dry_run(s3_put):
