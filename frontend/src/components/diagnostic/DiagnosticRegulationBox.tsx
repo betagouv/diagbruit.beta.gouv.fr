@@ -2,6 +2,7 @@ import { fr } from "@codegouvfr/react-dsfr";
 import Badge from "@codegouvfr/react-dsfr/Badge";
 import type { ReactNode } from "react";
 import { tss } from "tss-react/dsfr";
+import { textToLinkInterpretor } from "../../utils/textToLinkInterpretor";
 
 type DiagnosticRegulationBoxProps = {
   label: string;
@@ -35,12 +36,12 @@ const DiagnosticRegulationBox = ({
       </div>
       {source && (
         <p className={cx(fr.cx("fr-mb-0"), classes.source)}>
-          Doc Source : <i>{source}</i>
+          Doc Source : <i>{textToLinkInterpretor(source)}</i>
         </p>
       )}
       {reference && (
         <p className={cx(fr.cx("fr-mb-0"), classes.source)}>
-          Référence : <i>{reference}</i>
+          Référence : <i>{textToLinkInterpretor(reference)}</i>
         </p>
       )}
     </div>
