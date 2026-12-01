@@ -1,0 +1,261 @@
+"""Plan the copy of Strapi `noisezone-alert` documents from one CMS to another.
+
+Pure logic, no Dagster and no HTTP: takes the documents as returned by the
+Strapi REST API (see `StrapiResource`) and decides what to create, update or
+publish on the target. The job (`defs/jobs/noisezone_alerts.py`) fetches the
+documents, calls `build_plan`, reports it, and only then writes.
+
+Matching is by `alert_slug` (the uid the `public.noisezone` geometries refer
+to), never by id: ids and documentIds differ between environments.
+Nothing is ever deleted: alerts only present on the target are reported.
+"""
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Iterable
+from urllib.parse import urlparse
+
+COLLECTION = "noisezone-alerts"
+SLUG_FIELD = "alert_slug"
+
+COPIED_FIELDS = ("title", "content", "source", "reference", "label")
+
+REQUIRED_FIELDS = ("source", "reference", "label")
+ALLOWED_LABELS = frozenset({"ZONE SOUMISE AU BRUIT", "ZONE CALME"})
+
+_URL_RE = re.compile(r"""https?://[^\s"'<>)\]]+""", re.IGNORECASE)
+_BETWEEN_TAGS_WS_RE = re.compile(r">\s+<")
+_WS_RE = re.compile(r"\s+")
+
+
+class SyncPlanError(ValueError):
+    """The input cannot be planned at all (e.g. duplicated slugs)."""
+
+
+@dataclass(frozen=True)
+class AlertWrite:
+    """One document to write on the target."""
+
+    slug: str
+    action: str  # "create" | "update" | "publish"
+    data: dict[str, Any]
+    document_id: str | None = None  # target documentId, for update/publish
+    changed_fields: tuple[str, ...] = ()
+
+
+@dataclass
+class SyncPlan:
+    create: list[AlertWrite] = field(default_factory=list)
+    update: list[AlertWrite] = field(default_factory=list)
+
+    publish: list[AlertWrite] = field(default_factory=list)
+    unchanged: list[str] = field(default_factory=list)
+    target_only: list[str] = field(default_factory=list)
+    missing_in_source: list[str] = field(default_factory=list)
+    invalid: dict[str, list[str]] = field(default_factory=dict)
+
+    @property
+    def writes(self) -> list[AlertWrite]:
+        return [*self.create, *self.update, *self.publish]
+
+    @property
+    def is_blocked(self) -> bool:
+        return bool(self.invalid or self.missing_in_source)
+
+
+def normalize(value: Any) -> str:
+    """Comparable form of a field: None → "", HTML whitespace collapsed.
+
+    CKEditor re-serialises HTML (indentation, line breaks), so two contents
+    that render the same must not be reported as a change.
+    """
+    if value is None:
+        return ""
+    text = str(value).strip()
+    text = _BETWEEN_TAGS_WS_RE.sub("><", text)
+    return _WS_RE.sub(" ", text)
+
+
+def copied_data(document: dict[str, Any]) -> dict[str, Any]:
+    """The fields of `document` to write on the target, as found on the source."""
+    return {name: document.get(name) for name in COPIED_FIELDS}
+
+
+def changed_fields(source: dict[str, Any], target: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(
+        name
+        for name in COPIED_FIELDS
+        if normalize(source.get(name)) != normalize(target.get(name))
+    )
+
+
+def validate_alert(
+    document: dict[str, Any], forbidden_hosts: Iterable[str] = ()
+) -> list[str]:
+    """Problems that make `document` unfit to be written on the target.
+
+    `forbidden_hosts` are hosts that must not appear in any copied field,
+    typically the source CMS (uploads/links that would break once copied) and
+    anything containing "preprod" or "localhost".
+    """
+    problems: list[str] = []
+
+    slug = document.get(SLUG_FIELD)
+    if not isinstance(slug, str) or not slug.strip():
+        problems.append(f"`{SLUG_FIELD}` manquant")
+
+    for name in REQUIRED_FIELDS:
+        if not normalize(document.get(name)):
+            problems.append(f"`{name}` vide")
+
+    label = document.get("label")
+    if normalize(label) and label not in ALLOWED_LABELS:
+        problems.append(f"`label` inconnu : {label!r}")
+
+    if not _html_text(document.get("content")):
+        problems.append("`content` vide (la zone s'afficherait sans texte)")
+
+    hosts = {h.lower() for h in forbidden_hosts if h}
+    for name in COPIED_FIELDS:
+        for url in _URL_RE.findall(str(document.get(name) or "")):
+            host = (urlparse(url).hostname or "").lower()
+            if host in hosts or "preprod" in host or host in {"localhost", "127.0.0.1"}:
+                problems.append(f"`{name}` pointe vers {host} : {url}")
+
+    return problems
+
+
+def build_plan(
+    source_documents: list[dict[str, Any]],
+    target_documents: list[dict[str, Any]],
+    *,
+    target_published_slugs: Iterable[str] = (),
+    publish: bool = False,
+    slugs: Iterable[str] | None = None,
+    forbidden_hosts: Iterable[str] = (),
+) -> SyncPlan:
+    """What to write on the target so its alerts match the source.
+
+    - `source_documents`: the source's **published** alerts (drafts in progress
+      on the source are never copied).
+    - `target_documents`: the target's **draft** versions (latest content of
+      every document, published or not).
+    - `target_published_slugs`: slugs currently published on the target, to
+      know whether `publish=True` still has something to do.
+    - `slugs`: restrict the plan to these alerts (None = all).
+    """
+    source_by_slug = _index_by_slug(source_documents, "source")
+    target_by_slug = _index_by_slug(target_documents, "target")
+    published_on_target = set(target_published_slugs)
+
+    selected = sorted(source_by_slug)
+    plan = SyncPlan()
+    if slugs is not None:
+        wanted = sorted(set(slugs))
+        plan.missing_in_source = [s for s in wanted if s not in source_by_slug]
+        selected = [s for s in wanted if s in source_by_slug]
+
+    plan.target_only = sorted(
+        s for s in target_by_slug if s not in source_by_slug and (slugs is None or s in set(slugs))
+    )
+
+    for slug in selected:
+        source = source_by_slug[slug]
+        target = target_by_slug.get(slug)
+        data = copied_data(source)
+
+        if target is None:
+            write = AlertWrite(
+                slug=slug,
+                action="create",
+                data={SLUG_FIELD: slug, **data},
+                changed_fields=COPIED_FIELDS,
+            )
+            plan.create.append(write)
+        else:
+            diff = changed_fields(source, target)
+            if diff:
+                write = AlertWrite(
+                    slug=slug,
+                    action="update",
+                    data=data,
+                    document_id=target["documentId"],
+                    changed_fields=diff,
+                )
+                plan.update.append(write)
+            elif publish and slug not in published_on_target:
+                write = AlertWrite(
+                    slug=slug,
+                    action="publish",
+                    data=data,
+                    document_id=target["documentId"],
+                )
+                plan.publish.append(write)
+            else:
+                plan.unchanged.append(slug)
+                continue
+
+        problems = validate_alert(source, forbidden_hosts)
+        if problems:
+            plan.invalid[slug] = problems
+
+    return plan
+
+
+def slugs_without_alert(
+    noisezone_slugs: Iterable[str], alert_slugs: Iterable[str]
+) -> list[str]:
+    """Slugs used by `public.noisezone` geometries that have no alert (would
+    show a PLU zone without text)."""
+    return sorted(set(filter(None, noisezone_slugs)) - set(alert_slugs))
+
+
+def render_report(plan: SyncPlan, *, dry_run: bool, publish: bool) -> str:
+    """Markdown summary of the plan, for the run metadata and the logs."""
+    mode = "DRY-RUN (aucune écriture)" if dry_run else (
+        "ÉCRITURE + publication" if publish else "ÉCRITURE en brouillon"
+    )
+    lines = [
+        f"**Mode :** {mode}",
+        "",
+        "| À créer | À modifier | À publier | Identiques | Uniquement en cible |",
+        "|---|---|---|---|---|",
+        f"| {len(plan.create)} | {len(plan.update)} | {len(plan.publish)} "
+        f"| {len(plan.unchanged)} | {len(plan.target_only)} |",
+    ]
+
+    if plan.is_blocked:
+        lines += ["", "### ⛔ Bloquant : aucune écriture tant que ce n'est pas corrigé"]
+        for slug in plan.missing_in_source:
+            lines.append(f"- `{slug}` : demandé mais absent (ou non publié) dans la source")
+        for slug, problems in sorted(plan.invalid.items()):
+            for problem in problems:
+                lines.append(f"- `{slug}` : {problem}")
+
+    if plan.writes:
+        lines += ["", "### Écritures prévues", "", "| Alerte | Action | Champs |", "|---|---|---|"]
+        for write in plan.writes:
+            fields = ", ".join(write.changed_fields) or "-"
+            lines.append(f"| `{write.slug}` | {write.action} | {fields} |")
+
+    if plan.target_only:
+        lines += ["", "### Uniquement en cible (non supprimées)"]
+        lines += [f"- `{slug}`" for slug in plan.target_only]
+
+    return "\n".join(lines)
+
+
+def _index_by_slug(documents: list[dict[str, Any]], side: str) -> dict[str, dict[str, Any]]:
+    by_slug: dict[str, dict[str, Any]] = {}
+    for document in documents:
+        slug = document.get(SLUG_FIELD)
+        if not slug:
+            raise SyncPlanError(f"{side}: alerte sans `{SLUG_FIELD}` ({document.get('documentId')})")
+        if slug in by_slug:
+            raise SyncPlanError(f"{side}: `{SLUG_FIELD}` en double : {slug}")
+        by_slug[slug] = document
+    return by_slug
+
+
+def _html_text(value: Any) -> str:
+    return normalize(re.sub(r"<[^>]*>", " ", str(value or "")).replace("&nbsp;", " "))
