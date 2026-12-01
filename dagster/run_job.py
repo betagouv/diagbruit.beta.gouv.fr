@@ -22,10 +22,16 @@ run_pipelines.py — this script runs a single named job for one partition.
 
 import argparse
 import json
+import os
+from pathlib import Path
 
-from dagster import DagsterInstance
+from dotenv import load_dotenv
 
-import dagster_project.definitions as definitions_module
+load_dotenv(Path(__file__).parent / ".env", override=False)
+
+from dagster import DagsterInstance  
+
+import dagster_project.definitions as definitions_module 
 
 
 def main() -> int:
@@ -52,6 +58,13 @@ def main() -> int:
         if not isinstance(op_config, dict):
             print("--op-config must be a JSON object")
             return 2
+
+    if not os.getenv("DAGSTER_HOME"):
+        print(
+            "DAGSTER_HOME is not set: set it in dagster/.env to the absolute path "
+            "of the dagster/ folder (it holds dagster.yaml), or export it."
+        )
+        return 2
 
     defs = definitions_module.defs
     defs = defs() if callable(defs) else defs
