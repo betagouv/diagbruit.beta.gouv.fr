@@ -156,36 +156,32 @@ const PublicLayout = ({ children }: PublicLayoutProps) => {
         {children}
         <TallyForm />
       </div>
-      <Footer
-        accessibility="non compliant"
-        accessibilityLinkProps={{
-          href: "/accessibility",
-        }}
-        bottomItems={[
-          {
-            text: "Mentions légales",
-            linkProps: { href: "/legal-mentions" },
-          },
-          {
-            text: "Politique de confidentialité",
-            linkProps: { href: "/privacy-policy" },
-          },
-          {
-            text: "Documentation",
-            linkProps: {
-              target: "_blank",
-              href: "https://docs.numerique.gouv.fr/docs/374c8d67-2e91-4e38-9bd7-cabf39036e4b/",
+      <div data-nosnippet>
+        <Footer
+          accessibility="non compliant"
+          accessibilityLinkProps={{
+            href: "/accessibility",
+          }}
+          bottomItems={[
+            {
+              text: "Mentions légales",
+              linkProps: { href: "/legal-mentions" },
             },
-          },
-        ]}
-        // data-nosnippet: this text is on every page; without it Google uses it as the
-        // search snippet of every sub-page instead of the page's own description.
-        contentDescription={
-          <span data-nosnippet>
-            diagBruit est un outil d’aide à la décision simple et rapide qui permet aux instructeurs ADS d’évaluer l’exposition sonore d’une parcelle et de mieux intégrer les enjeux acoustiques dans leurs préconisations auprès des porteurs de projets immobiliers.
-          </span>
-        }
-      />
+            {
+              text: "Politique de confidentialité",
+              linkProps: { href: "/privacy-policy" },
+            },
+            {
+              text: "Documentation",
+              linkProps: {
+                target: "_blank",
+                href: "https://docs.numerique.gouv.fr/docs/374c8d67-2e91-4e38-9bd7-cabf39036e4b/",
+              },
+            },
+          ]}
+          contentDescription="diagBruit est un outil d’aide à la décision simple et rapide qui permet aux instructeurs ADS d’évaluer l’exposition sonore d’une parcelle et de mieux intégrer les enjeux acoustiques dans leurs préconisations auprès des porteurs de projets immobiliers."
+        />
+      </div>
     </main>
   );
 };
