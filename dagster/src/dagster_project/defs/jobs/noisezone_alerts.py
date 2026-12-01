@@ -46,8 +46,8 @@ class NoisezoneAlertsPromoteConfig(Config):
     """Only report what would change; write nothing."""
     publish: bool = False
     """Publish the written alerts on the target (default: drafts)."""
-    slugs: list[str] | None = None
-    """Restrict the copy to these alert_slug values (default: all)."""
+    slugs: list[str] = []
+    """alert_slug values to copy. Empty (default) = every alert of the source."""
     check_noisezone_db: bool = True
     """Report `public.noisezone` slugs (DB_HOST) left without a published alert."""
 
@@ -82,7 +82,8 @@ def promote_noisezone_alerts(
         target_drafts,
         target_published_slugs=published_slugs,
         publish=config.publish,
-        slugs=config.slugs,
+        # An empty list means "no restriction", not "no alert".
+        slugs=[s.strip() for s in config.slugs if s.strip()] or None,
         forbidden_hosts=[source_host],
     )
 

@@ -142,6 +142,15 @@ def test_slugs_restrict_writes(s3_put):
     assert target._writes == [("create", "b", "draft")]
 
 
+@pytest.mark.parametrize("slugs", [[], ["", "  "]])
+def test_empty_slugs_means_every_alert(s3_put, slugs):
+    source, target = make([alert("a"), alert("b")], [])
+
+    run(source, target, dry_run=False, slugs=slugs)
+
+    assert target._writes == [("create", "a", "draft"), ("create", "b", "draft")]
+
+
 def test_blocking_problem_fails_a_real_run_without_any_write(s3_put):
     source, target = make([alert("ok"), alert("bad", label="NOPE")], [])
 
