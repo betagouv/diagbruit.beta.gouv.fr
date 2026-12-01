@@ -84,19 +84,27 @@ const RegulationIsolation = ({ diagnosticItem }: RegulationIsolationProps) => {
           4. Comment la fourchette d’isolation diagBruit est-elle calculée ?
         </h4>
         {isSimpleIsolationCalcul ? (
-          <Badge severity="success" noIcon>
-            <span className={fr.cx("fr-badge--success", "fr-icon--sm", "fr-mr-1v")} aria-hidden="true" />
-            Calcul d’isolation simple
-          </Badge>
+          <>
+            <Badge severity="success" noIcon>
+              <span className={fr.cx("fr-badge--success", "fr-icon--sm", "fr-mr-1v")} aria-hidden="true" />
+              Calcul d’isolation simple
+            </Badge>
+            <p className={classes.isolationText}>
+              Le <strong>calcul d'isolation</strong> sur la parcelle sélectionnée <strong>dépend de l'unique facteur suivant</strong> : la distance par rapport à la source de bruit.
+            </p>
+          </>
         ) : (
-          <Badge severity="warning" noIcon>
-            <span className={fr.cx("fr-icon-error-warning-fill", "fr-icon--sm", "fr-mr-1v")} aria-hidden="true" />
-            Calcul d’isolation complexe
-          </Badge>
+          <>
+            <Badge severity="warning" noIcon>
+              <span className={fr.cx("fr-icon-error-warning-fill", "fr-icon--sm", "fr-mr-1v")} aria-hidden="true" />
+              Calcul d’isolation complexe
+            </Badge>
+            <p className={classes.isolationText}>
+              Le <strong>calcul d'isolation</strong> sur la parcelle sélectionnée <strong>dépend de plusieurs facteurs</strong> : distance, masquage par des bâtiments existants, protections phoniques existantes, multi exposition.
+            </p>
+          </>
         )}
-        <p className={classes.isolationText}>
-          Le <strong>calcul d'isolation</strong> sur la parcelle sélectionnée <strong>dépend de plusieurs facteurs</strong> : distance, masquage par des bâtiments existants, protections phoniques existantes, multi exposition.
-        </p>
+
 
         <h4 className={classes.isolationTitle}>
           5. Comment mettre en œuvre une isolation adaptée à la parcelle sélectionnée ?
