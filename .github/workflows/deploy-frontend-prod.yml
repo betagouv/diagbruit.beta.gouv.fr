@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# Shared with redeploy-frontend-prod.yml: never two pushes to Scalingo at once.
+concurrency:
+  group: deploy-frontend-prod
+  cancel-in-progress: false
+
 jobs:
   deploy:
     name: Deploy Frontend to production
@@ -28,7 +33,14 @@ jobs:
       - name: Add Scalingo to known_hosts
         run: ssh-keyscan -p 22 ssh.osc-fr1.scalingo.com >> ~/.ssh/known_hosts
 
+      # --force: redeploy-frontend-prod.yml pushes commits that exist only on
+      # Scalingo, so its history may not be an ancestor of the subtree split
+      # (a plain `git subtree push` would then be rejected as non-fast-forward).
       - name: Deploy via git subtree
         run: |
+          set -euo pipefail
           git remote add scalingo git@ssh.osc-fr1.scalingo.com:diag-bruit-front-prod.git
-          git subtree push --prefix frontend scalingo main
+          # In a variable, not inline: if the split failed, ":refs/heads/main"
+          # would delete the branch on Scalingo.
+          split_sha=$(git subtree split --prefix frontend HEAD)
+          git push --force scalingo "${split_sha}:refs/heads/main"

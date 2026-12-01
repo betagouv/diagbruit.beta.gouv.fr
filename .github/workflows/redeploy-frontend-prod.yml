@@ -1,0 +1,61 @@
+name: 🔁 Redeploy Frontend → prod
+
+# Rebuilds the production frontend from main without any code change, e.g.
+# after a CMS edit: the build (scripts/generate-sitemap.js) reads Strapi to
+# write the préconisation pages, their SEO metadata and the sitemap, so CMS
+# changes only reach the site through a new build.
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Raison du redéploiement (ex : seoDescription mises à jour dans Strapi)"
+        required: false
+        default: "Redéploiement manuel"
+
+permissions:
+  contents: read
+
+# Shared with deploy-frontend-prod.yml: never two pushes to Scalingo at once.
+concurrency:
+  group: deploy-frontend-prod
+  cancel-in-progress: false
+
+jobs:
+  redeploy:
+    name: Redeploy Frontend to production
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup SSH
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SCALINGO_SSH_PRIVATE_KEY }}
+
+      - name: Add Scalingo to known_hosts
+        run: ssh-keyscan -p 22 ssh.osc-fr1.scalingo.com >> ~/.ssh/known_hosts
+
+      - name: Push a redeploy commit to Scalingo
+        env:
+          GIT_AUTHOR_NAME: ${{ github.actor }}
+          GIT_AUTHOR_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
+          GIT_COMMITTER_NAME: ${{ github.actor }}
+          GIT_COMMITTER_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
+          REASON: ${{ inputs.reason }}
+        run: |
+          set -euo pipefail
+          git remote add scalingo git@ssh.osc-fr1.scalingo.com:diag-bruit-front-prod.git
+
+          main_sha=$(git rev-parse HEAD)
+          split_sha=$(git subtree split --prefix frontend HEAD)
+          redeploy_sha=$(git commit-tree "${split_sha}^{tree}" -p "$split_sha" \
+            -m "Redeploy ${main_sha::7} by ${GIT_AUTHOR_NAME}: ${REASON} (run ${GITHUB_RUN_ID})")
+
+          echo "main:            $main_sha"
+          echo "frontend/ split: $split_sha"
+          echo "redeploy commit: $redeploy_sha (by ${GIT_AUTHOR_NAME})"
+          git push --force scalingo "${redeploy_sha}:refs/heads/main"
