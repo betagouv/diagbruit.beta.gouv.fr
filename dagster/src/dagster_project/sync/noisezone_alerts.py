@@ -12,7 +12,7 @@ Nothing is ever deleted: alerts only present on the target are reported.
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any, Iterable, Literal
 from urllib.parse import urlparse
 
 COLLECTION = "noisezone-alerts"
@@ -28,6 +28,9 @@ _BETWEEN_TAGS_WS_RE = re.compile(r">\s+<")
 _WS_RE = re.compile(r"\s+")
 
 
+WriteAction = Literal["create", "update", "publish"]
+
+
 class SyncPlanError(ValueError):
     """The input cannot be planned at all (e.g. duplicated slugs)."""
 
@@ -37,7 +40,7 @@ class AlertWrite:
     """One document to write on the target."""
 
     slug: str
-    action: str  # "create" | "update" | "publish"
+    action: WriteAction
     data: dict[str, Any]
     document_id: str | None = None  # target documentId, for update/publish
     changed_fields: tuple[str, ...] = ()
@@ -129,7 +132,7 @@ def build_plan(
     source_documents: list[dict[str, Any]],
     target_documents: list[dict[str, Any]],
     *,
-    target_published_slugs: Iterable[str] = (),
+    target_published_documents: Iterable[dict[str, Any]] = (),
     publish: bool = False,
     slugs: Iterable[str] | None = None,
     forbidden_hosts: Iterable[str] = (),
@@ -140,13 +143,15 @@ def build_plan(
       on the source are never copied).
     - `target_documents`: the target's **draft** versions (latest content of
       every document, published or not).
-    - `target_published_slugs`: slugs currently published on the target, to
-      know whether `publish=True` still has something to do.
+    - `target_published_documents`: the target's **published** versions. With
+      `publish=True`, an alert whose draft already matches the source is still
+      published when its live version is missing or differs from the source
+      (e.g. a first run wrote drafts, a second one publishes them).
     - `slugs`: restrict the plan to these alerts (None = all).
     """
     source_by_slug = _index_by_slug(source_documents, "source")
     target_by_slug = _index_by_slug(target_documents, "target")
-    published_on_target = set(target_published_slugs)
+    published_by_slug = _index_by_slug(list(target_published_documents), "target (published)")
 
     selected = sorted(source_by_slug)
     plan = SyncPlan()
@@ -183,12 +188,17 @@ def build_plan(
                     changed_fields=diff,
                 )
                 plan.update.append(write)
-            elif publish and slug not in published_on_target:
+            elif publish and (
+                slug not in published_by_slug
+                or changed_fields(source, published_by_slug[slug])
+            ):
+                live = published_by_slug.get(slug)
                 write = AlertWrite(
                     slug=slug,
                     action="publish",
                     data=data,
                     document_id=target["documentId"],
+                    changed_fields=changed_fields(source, live) if live else COPIED_FIELDS,
                 )
                 plan.publish.append(write)
             else:

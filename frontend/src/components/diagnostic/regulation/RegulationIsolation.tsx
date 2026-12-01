@@ -105,7 +105,6 @@ const RegulationIsolation = ({ diagnosticItem }: RegulationIsolationProps) => {
           </>
         )}
 
-
         <h4 className={classes.isolationTitle}>
           5. Comment mettre en œuvre une isolation adaptée à la parcelle sélectionnée ?
         </h4>

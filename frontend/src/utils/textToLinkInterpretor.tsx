@@ -39,5 +39,3 @@ export const textToLinkInterpretor = (text: string): ReactNode => {
   if (lastIndex < text.length) nodes.push(text.slice(lastIndex));
   return <Fragment>{nodes}</Fragment>;
 };
-
-export default textToLinkInterpretor;

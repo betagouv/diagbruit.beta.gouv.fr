@@ -29,9 +29,9 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent / ".env", override=False)
 
-from dagster import DagsterInstance  
+from dagster import DagsterInstance
 
-import dagster_project.definitions as definitions_module 
+import dagster_project.definitions as definitions_module
 
 
 def main() -> int:

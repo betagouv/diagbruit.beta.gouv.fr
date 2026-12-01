@@ -13,7 +13,8 @@ Safe by default:
 - `dry_run` (default true): fetch, plan, report — nothing is written.
 - `publish` (default false): writes land as drafts on the target, to be
   reviewed and published in the Strapi admin.
-- Any invalid alert (see `validate_alert`) blocks every write.
+- Any invalid alert among those to write (see `validate_alert`) blocks every
+  write. Alerts already identical on the target are not re-validated.
 - The target's alerts are backed up to S3 before the first write.
 - Nothing is ever deleted on the target.
 """
@@ -71,21 +72,24 @@ def promote_noisezone_alerts(
     source_documents = strapi_source.list_documents(COLLECTION, status="published")
     target_drafts = strapi_target.list_documents(COLLECTION, status="draft")
     target_published = strapi_target.list_documents(COLLECTION, status="published")
-    published_slugs = {d[SLUG_FIELD] for d in target_published}
     context.log.info(
         f"{len(source_documents)} published alerts on the source, "
-        f"{len(target_drafts)} on the target ({len(published_slugs)} published)."
+        f"{len(target_drafts)} on the target ({len(target_published)} published)."
     )
 
+    # build_plan checks every document has a unique slug (clear SyncPlanError
+    # otherwise), so the slugs below can be read safely after it.
     plan = build_plan(
         source_documents,
         target_drafts,
-        target_published_slugs=published_slugs,
+        target_published_documents=target_published,
         publish=config.publish,
         # An empty list means "no restriction", not "no alert".
         slugs=[s.strip() for s in config.slugs if s.strip()] or None,
         forbidden_hosts=[source_host],
     )
+
+    published_slugs = {d[SLUG_FIELD] for d in target_published}
 
     report = render_report(plan, dry_run=config.dry_run, publish=config.publish)
     if config.check_noisezone_db:
@@ -123,7 +127,7 @@ def promote_noisezone_alerts(
         try:
             if write.action == "create":
                 strapi_target.create_document(COLLECTION, write.data, status=status)
-            else:
+            else:  # "update" | "publish": both rewrite the target document
                 strapi_target.update_document(
                     COLLECTION, write.document_id, write.data, status=status
                 )
@@ -199,7 +203,9 @@ def _noisezone_coverage_section(
         return "\n\n### Couverture `public.noisezone`\n_Non vérifiée (base inaccessible)._"
 
     missing_now = slugs_without_alert(noisezone_slugs, published_slugs)
-    after = published_slugs | ({w.slug for w in plan.writes} if publish else set())
+    # A blocked run writes nothing; drafts don't count as published.
+    written = set() if plan.is_blocked or not publish else {w.slug for w in plan.writes}
+    after = published_slugs | written
     missing_after = slugs_without_alert(noisezone_slugs, after)
 
     lines = [

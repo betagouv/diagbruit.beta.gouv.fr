@@ -5,7 +5,7 @@ No network: Strapi is faked by subclassing StrapiResource, S3 and the
 """
 
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -134,6 +134,18 @@ def test_publish_flag_publishes(s3_put):
     assert target._writes == [("update", "tgta", "published")]
 
 
+def test_publish_refreshes_stale_live_version(s3_put):
+    source, target = make(
+        [alert("a", reference="v2")],
+        [alert("a", "tgta", reference="v2")],
+        target_published=[alert("a", "tgta", reference="v1")],
+    )
+
+    run(source, target, dry_run=False, publish=True)
+
+    assert target._writes == [("update", "tgta", "published")]
+
+
 def test_slugs_restrict_writes(s3_put):
     source, target = make([alert("a"), alert("b")], [])
 
@@ -216,3 +228,30 @@ def test_nothing_to_write_skips_the_backup(s3_put):
 
     assert result.success
     s3_put.assert_not_called()
+
+
+def _engine_with_noisezone_slugs(slugs):
+    engine = MagicMock()
+    conn = engine.connect.return_value.__enter__.return_value
+    conn.execute.return_value.scalars.return_value = iter(slugs)
+    return engine
+
+
+@pytest.mark.parametrize(
+    "source_docs, expected_after",
+    [
+        ([alert("b")], "0 après ce run"),  # publishable → covered after the run
+        ([alert("b", label="NOPE")], "1 après ce run"),  # blocked → nothing written
+    ],
+)
+def test_coverage_after_run_ignores_blocked_writes(s3_put, source_docs, expected_after):
+    source, target = make(source_docs, [], target_published=[])
+    engine = _engine_with_noisezone_slugs(["b"])
+
+    with patch.object(job_module, "create_engine", return_value=engine):
+        result = run(source, target, publish=True)  # dry-run: report only
+
+    output_event = next(e for e in result.all_node_events if e.event_type_value == "STEP_OUTPUT")
+    report = output_event.event_specific_data.metadata["report"].value
+    assert "1 aujourd'hui" in report
+    assert expected_after in report

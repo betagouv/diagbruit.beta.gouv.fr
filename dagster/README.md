@@ -206,8 +206,9 @@ scheduled: it runs on demand, from a one-off container.
    - **create**: on the source only;
    - **update**: on both, with a difference in `title`, `content`, `source`,
      `reference` or `label` (HTML formatting whitespace is ignored);
-   - **publish**: identical, but not yet published on the target (only with
-     `publish: true`);
+   - **publish**: the target's draft already matches, but its live version is
+     missing or differs (e.g. a first run wrote drafts); only with
+     `publish: true`;
    - **unchanged**;
    - **target only**: reported, **never deleted**.
 4. Validates every alert to write. Any problem **blocks every write**:

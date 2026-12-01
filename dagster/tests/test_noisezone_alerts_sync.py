@@ -133,11 +133,32 @@ def test_publish_unpublished_identical_draft_only_when_asked():
 
     assert build_plan(source, target, publish=False).unchanged == ["a"]
 
-    plan = build_plan(source, target, publish=True, target_published_slugs=[])
+    plan = build_plan(source, target, publish=True, target_published_documents=[])
     assert [(w.slug, w.action, w.document_id) for w in plan.publish] == [("a", "publish", "tgt")]
 
-    plan = build_plan(source, target, publish=True, target_published_slugs=["a"])
+    plan = build_plan(
+        source, target, publish=True, target_published_documents=[alert("a", "tgt")]
+    )
     assert plan.unchanged == ["a"] and plan.publish == []
+
+
+def test_publish_refreshes_a_stale_live_version():
+    # A first run wrote the new content as a draft; the live version is older.
+    source = [alert("a", reference="v2")]
+    draft = [alert("a", "tgt", reference="v2")]
+    live = [alert("a", "tgt", reference="v1")]
+
+    assert build_plan(source, draft, target_published_documents=live).unchanged == ["a"]
+
+    plan = build_plan(source, draft, publish=True, target_published_documents=live)
+    assert [(w.slug, w.action, w.changed_fields) for w in plan.publish] == [
+        ("a", "publish", ("reference",))
+    ]
+
+
+def test_published_document_without_slug_cannot_be_planned():
+    with pytest.raises(SyncPlanError, match=r"target \(published\)"):
+        build_plan([], [], target_published_documents=[{"documentId": "x"}])
 
 
 def test_slugs_restricts_the_plan():
