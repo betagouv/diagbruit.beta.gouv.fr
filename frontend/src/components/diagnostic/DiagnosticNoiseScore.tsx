@@ -21,14 +21,14 @@ const DiagnosticNoiseScore = ({
   if (disabled) {
     return (
       <div className={cx(classes.container)}>
-        <i className={fr.cx("ri-forbid-fill")} /> SITUATION INDÉFINIE
+        <i className={fr.cx("ri-forbid-fill")} /> RISQUE INDÉFINI
       </div>
     );
   }
 
   return (
     <div className={cx(classes.container)}>
-      <i className={fr.cx(getIconFromScore(score))} /> SITUATION{" "}
+      <i className={fr.cx(getIconFromScore(score))} /> RISQUE{" "}
       {getTextFromScore(score)}
     </div>
   );
