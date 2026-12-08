@@ -128,6 +128,35 @@ def validate_alert(
     return problems
 
 
+WILDCARD = "*"
+
+
+def selector_matches(selector: str, slug: str) -> bool:
+    """`selector` is an exact slug, or a pattern where `*` stands for any
+    characters (`alert-RennesMetropole*`). Only `*` is special: every other
+    character, `?` and `[` included, is matched literally, case-sensitively."""
+    if WILDCARD not in selector:
+        return selector == slug
+    pattern = ".*".join(re.escape(part) for part in selector.split(WILDCARD))
+    return re.fullmatch(pattern, slug) is not None
+
+
+def select_slugs(
+    available: Iterable[str], selectors: Iterable[str]
+) -> tuple[list[str], list[str]]:
+    """Slugs of `available` matched by at least one selector, and the selectors
+    that match none of them (both sorted)."""
+    available = sorted(set(available))
+    selected: set[str] = set()
+    unmatched: list[str] = []
+    for selector in sorted(set(selectors)):
+        matches = [slug for slug in available if selector_matches(selector, slug)]
+        if not matches:
+            unmatched.append(selector)
+        selected.update(matches)
+    return sorted(selected), unmatched
+
+
 def build_plan(
     source_documents: list[dict[str, Any]],
     target_documents: list[dict[str, Any]],
@@ -147,7 +176,10 @@ def build_plan(
       `publish=True`, an alert whose draft already matches the source is still
       published when its live version is missing or differs from the source
       (e.g. a first run wrote drafts, a second one publishes them).
-    - `slugs`: restrict the plan to these alerts (None = all).
+    - `slugs`: restrict the plan to these alerts (None = all). Each entry is
+      an exact slug or a pattern with `*` (`alert-RennesMetropole*` = every
+      slug starting with `alert-RennesMetropole`). An entry matching no
+      published source alert blocks the plan.
     """
     source_by_slug = _index_by_slug(source_documents, "source")
     target_by_slug = _index_by_slug(target_documents, "target")
@@ -155,13 +187,15 @@ def build_plan(
 
     selected = sorted(source_by_slug)
     plan = SyncPlan()
-    if slugs is not None:
-        wanted = sorted(set(slugs))
-        plan.missing_in_source = [s for s in wanted if s not in source_by_slug]
-        selected = [s for s in wanted if s in source_by_slug]
+    selectors = None if slugs is None else sorted(set(slugs))
+    if selectors is not None:
+        selected, plan.missing_in_source = select_slugs(source_by_slug, selectors)
 
     plan.target_only = sorted(
-        s for s in target_by_slug if s not in source_by_slug and (slugs is None or s in set(slugs))
+        slug
+        for slug in target_by_slug
+        if slug not in source_by_slug
+        and (selectors is None or any(selector_matches(sel, slug) for sel in selectors))
     )
 
     for slug in selected:
@@ -236,8 +270,8 @@ def render_report(plan: SyncPlan, *, dry_run: bool, publish: bool) -> str:
 
     if plan.is_blocked:
         lines += ["", "### ⛔ Bloquant : aucune écriture tant que ce n'est pas corrigé"]
-        for slug in plan.missing_in_source:
-            lines.append(f"- `{slug}` : demandé mais absent (ou non publié) dans la source")
+        for selector in plan.missing_in_source:
+            lines.append(f"- `{selector}` : {_missing_reason(selector, french=True)}")
         for slug, problems in sorted(plan.invalid.items()):
             for problem in problems:
                 lines.append(f"- `{slug}` : {problem}")
@@ -269,3 +303,22 @@ def _index_by_slug(documents: list[dict[str, Any]], side: str) -> dict[str, dict
 
 def _html_text(value: Any) -> str:
     return normalize(re.sub(r"<[^>]*>", " ", str(value or "")).replace("&nbsp;", " "))
+
+
+def _missing_reason(selector: str, *, french: bool) -> str:
+    if WILDCARD in selector:
+        return (
+            "aucune alerte publiée dans la source ne correspond à ce motif"
+            if french
+            else "no published source alert matches this pattern"
+        )
+    return (
+        "demandé mais absent (ou non publié) dans la source"
+        if french
+        else "requested but not published on the source"
+    )
+
+
+def missing_reason(selector: str) -> str:
+    """English reason a `slugs` entry matched nothing (for failure messages)."""
+    return _missing_reason(selector, french=False)

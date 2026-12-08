@@ -3,6 +3,8 @@
 import pytest
 
 from dagster_project.sync.noisezone_alerts import (
+    select_slugs,
+    selector_matches,
     SyncPlanError,
     build_plan,
     changed_fields,
@@ -228,3 +230,54 @@ def test_report_mode_labels():
     plan = build_plan([], [])
     assert "brouillon" in render_report(plan, dry_run=False, publish=False)
     assert "publication" in render_report(plan, dry_run=False, publish=True)
+
+
+# ------------------------------------------------------------- selectors
+
+
+@pytest.mark.parametrize(
+    "selector, slug, expected",
+    [
+        ("alert-RennesMetropole*", "alert-RennesMetropole-zone-calme", True),
+        ("alert-RennesMetropole*", "alert-RennesMetropole", True),
+        ("alert-RennesMetropole*", "alert-BordeauxMetropole-lgv", False),
+        ("alert-RennesMetropole*", "alert-rennesmetropole-x", False),  # case-sensitive
+        ("*-lgv", "alert-BordeauxMetropole-lgv", True),
+        ("alert-*-lgv", "alert-BordeauxMetropole-lgv", True),
+        ("alert-01", "alert-01", True),
+        ("alert-01", "alert-010", False),  # no * = exact
+        ("alert-0?", "alert-01", False),  # only * is special
+        ("alert-[01]", "alert-[01]", True),
+    ],
+)
+def test_selector_matches(selector, slug, expected):
+    assert selector_matches(selector, slug) is expected
+
+
+def test_select_slugs_returns_matches_and_unmatched_selectors():
+    available = ["alert-RennesMetropole-a", "alert-RennesMetropole-b", "alert-Lille-a"]
+    selected, unmatched = select_slugs(
+        available, ["alert-RennesMetropole*", "alert-Lille-a", "alert-Nantes*", "nope"]
+    )
+    assert selected == ["alert-Lille-a", "alert-RennesMetropole-a", "alert-RennesMetropole-b"]
+    assert unmatched == ["alert-Nantes*", "nope"]
+
+
+def test_pattern_selects_alerts_and_target_only():
+    source = [alert("alert-Rennes-a"), alert("alert-Rennes-b"), alert("alert-Lille-a")]
+    target = [alert("alert-Rennes-old", "tgtold"), alert("alert-Lille-old", "tgtlille")]
+
+    plan = build_plan(source, target, slugs=["alert-Rennes*"])
+
+    assert [w.slug for w in plan.create] == ["alert-Rennes-a", "alert-Rennes-b"]
+    assert plan.target_only == ["alert-Rennes-old"]  # Lille not selected
+    assert not plan.is_blocked
+
+
+def test_pattern_matching_nothing_blocks_with_its_own_reason():
+    plan = build_plan([alert("alert-Lille-a")], [], slugs=["alert-Rennes*"])
+
+    assert plan.missing_in_source == ["alert-Rennes*"]
+    assert plan.is_blocked
+    report = render_report(plan, dry_run=True, publish=False)
+    assert "`alert-Rennes*` : aucune alerte publiée dans la source ne correspond" in report

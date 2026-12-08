@@ -36,6 +36,7 @@ from dagster_project.sync.noisezone_alerts import (
     SyncPlan,
     build_plan,
     render_report,
+    missing_reason,
     slugs_without_alert,
 )
 
@@ -48,7 +49,8 @@ class NoisezoneAlertsPromoteConfig(Config):
     publish: bool = False
     """Publish the written alerts on the target (default: drafts)."""
     slugs: list[str] = []
-    """alert_slug values to copy. Empty (default) = every alert of the source."""
+    """alert_slug values to copy; `*` matches any characters
+    (`alert-RennesMetropole*`). Empty (default) = every alert of the source."""
     check_noisezone_db: bool = True
     """Report `public.noisezone` slugs (DB_HOST) left without a published alert."""
 
@@ -163,8 +165,7 @@ def _host(url: str) -> str:
 
 def _blocking_lines(plan: SyncPlan) -> list[str]:
     lines = [
-        f"- {slug}: requested but not published on the source"
-        for slug in plan.missing_in_source
+        f"- {selector}: {missing_reason(selector)}" for selector in plan.missing_in_source
     ]
     for slug, problems in sorted(plan.invalid.items()):
         lines += [f"- {slug}: {problem}" for problem in problems]

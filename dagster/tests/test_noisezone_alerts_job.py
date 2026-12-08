@@ -184,6 +184,26 @@ def test_missing_slug_is_named_in_the_failure(s3_put):
     assert "- nope: requested but not published on the source" in failure.user_failure_data.description
 
 
+def test_slug_pattern_restricts_writes(s3_put):
+    source, target = make([alert("alert-Rennes-a"), alert("alert-Rennes-b"), alert("alert-Lille")], [])
+
+    run(source, target, dry_run=False, slugs=["alert-Rennes*"])
+
+    assert target._writes == [("create", "alert-Rennes-a", "draft"), ("create", "alert-Rennes-b", "draft")]
+
+
+def test_unmatched_pattern_is_named_in_the_failure(s3_put):
+    source, target = make([alert("alert-Lille")], [])
+
+    result = run(source, target, raise_on_error=False, dry_run=False, slugs=["alert-Rennes*"])
+
+    failure = result.failure_data_for_node("promote_noisezone_alerts")
+    assert "- alert-Rennes*: no published source alert matches this pattern" in (
+        failure.user_failure_data.description
+    )
+    assert target._writes == []
+
+
 def test_blocking_problem_only_warns_in_dry_run(s3_put):
     source, target = make([alert("bad", label="NOPE")], [])
     result = run(source, target)
