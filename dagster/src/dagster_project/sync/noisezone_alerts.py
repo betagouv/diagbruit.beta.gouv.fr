@@ -129,32 +129,57 @@ def validate_alert(
 
 
 WILDCARD = "*"
+EXCLUDE = "!"
 
 
 def selector_matches(selector: str, slug: str) -> bool:
     """`selector` is an exact slug, or a pattern where `*` stands for any
     characters (`alert-RennesMetropole*`). Only `*` is special: every other
-    character, `?` and `[` included, is matched literally, case-sensitively."""
+    character, `?` and `[` included, is matched literally, case-sensitively.
+    (Exclusions are handled by `is_selected`: pass them without their `!`.)"""
     if WILDCARD not in selector:
         return selector == slug
     pattern = ".*".join(re.escape(part) for part in selector.split(WILDCARD))
     return re.fullmatch(pattern, slug) is not None
 
 
+def split_selectors(selectors: Iterable[str]) -> tuple[list[str], list[str]]:
+    """(inclusions, exclusions without their leading `!`), both sorted."""
+    unique = set(selectors)
+    includes = sorted(s for s in unique if not s.startswith(EXCLUDE))
+    excludes = sorted(s[len(EXCLUDE):] for s in unique if s.startswith(EXCLUDE))
+    return includes, excludes
+
+
+def is_selected(selectors: Iterable[str], slug: str) -> bool:
+    """Whether `slug` is kept by `selectors`: it matches an inclusion (or there
+    is none: only exclusions = everything else) and no exclusion (`!…`).
+    Exclusions always win, whatever the order of the entries."""
+    includes, excludes = split_selectors(selectors)
+    if includes and not any(selector_matches(sel, slug) for sel in includes):
+        return False
+    return not any(selector_matches(sel, slug) for sel in excludes)
+
+
 def select_slugs(
     available: Iterable[str], selectors: Iterable[str]
 ) -> tuple[list[str], list[str]]:
-    """Slugs of `available` matched by at least one selector, and the selectors
-    that match none of them (both sorted)."""
+    """Slugs of `available` kept by `selectors` (see `is_selected`), and the
+    entries (`!` kept on exclusions) that match none of `available` (both
+    sorted). An exclusion matching nothing is reported too: it is most likely
+    a typo that would let through what it was meant to hold back."""
     available = sorted(set(available))
-    selected: set[str] = set()
-    unmatched: list[str] = []
-    for selector in sorted(set(selectors)):
-        matches = [slug for slug in available if selector_matches(selector, slug)]
-        if not matches:
-            unmatched.append(selector)
-        selected.update(matches)
-    return sorted(selected), unmatched
+    selectors = sorted(set(selectors))
+    includes, excludes = split_selectors(selectors)
+    unmatched = [
+        sel for sel in includes if not any(selector_matches(sel, s) for s in available)
+    ] + [
+        EXCLUDE + sel
+        for sel in excludes
+        if not any(selector_matches(sel, s) for s in available)
+    ]
+    selected = [slug for slug in available if is_selected(selectors, slug)]
+    return selected, sorted(unmatched)
 
 
 def build_plan(
@@ -178,8 +203,10 @@ def build_plan(
       (e.g. a first run wrote drafts, a second one publishes them).
     - `slugs`: restrict the plan to these alerts (None = all). Each entry is
       an exact slug or a pattern with `*` (`alert-RennesMetropole*` = every
-      slug starting with `alert-RennesMetropole`). An entry matching no
-      published source alert blocks the plan.
+      slug starting with `alert-RennesMetropole`); an entry starting with
+      `!` excludes the slugs it matches (`!alert-RennesMetropole-test*`).
+      Only exclusions = every alert but those. An entry (exclusions included)
+      matching no published source alert blocks the plan.
     """
     source_by_slug = _index_by_slug(source_documents, "source")
     target_by_slug = _index_by_slug(target_documents, "target")
@@ -195,7 +222,7 @@ def build_plan(
         slug
         for slug in target_by_slug
         if slug not in source_by_slug
-        and (selectors is None or any(selector_matches(sel, slug) for sel in selectors))
+        and (selectors is None or is_selected(selectors, slug))
     )
 
     for slug in selected:
@@ -306,6 +333,12 @@ def _html_text(value: Any) -> str:
 
 
 def _missing_reason(selector: str, *, french: bool) -> str:
+    if selector.startswith(EXCLUDE):
+        return (
+            "exclusion qui ne correspond à aucune alerte publiée dans la source"
+            if french
+            else "exclusion matching no published source alert"
+        )
     if WILDCARD in selector:
         return (
             "aucune alerte publiée dans la source ne correspond à ce motif"

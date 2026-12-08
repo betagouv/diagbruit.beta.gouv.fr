@@ -50,7 +50,8 @@ class NoisezoneAlertsPromoteConfig(Config):
     """Publish the written alerts on the target (default: drafts)."""
     slugs: list[str] = []
     """alert_slug values to copy; `*` matches any characters
-    (`alert-RennesMetropole*`). Empty (default) = every alert of the source."""
+    (`alert-RennesMetropole*`), a leading `!` excludes
+    (`!alert-RennesMetropole-test*`). Empty (default) = every alert of the source."""
     check_noisezone_db: bool = True
     """Report `public.noisezone` slugs (DB_HOST) left without a published alert."""
 
