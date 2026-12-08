@@ -3,6 +3,7 @@
 import pytest
 
 from dagster_project.sync.noisezone_alerts import (
+    is_selected,
     select_slugs,
     selector_matches,
     SyncPlanError,
@@ -281,3 +282,54 @@ def test_pattern_matching_nothing_blocks_with_its_own_reason():
     assert plan.is_blocked
     report = render_report(plan, dry_run=True, publish=False)
     assert "`alert-Rennes*` : aucune alerte publiée dans la source ne correspond" in report
+
+
+# ------------------------------------------------------------- exclusions
+
+
+@pytest.mark.parametrize(
+    "selectors, slug, expected",
+    [
+        (["alert-Rennes*", "!alert-Rennes-test*"], "alert-Rennes-a", True),
+        (["alert-Rennes*", "!alert-Rennes-test*"], "alert-Rennes-test-1", False),
+        (["!alert-Rennes-test*", "alert-Rennes*"], "alert-Rennes-test-1", False),  # order-free
+        (["alert-Rennes*", "!alert-Rennes-test*"], "alert-Lille-a", False),
+        (["!alert-Rennes-test*"], "alert-Lille-a", True),  # only exclusions = all but
+        (["!alert-Rennes-test*"], "alert-Rennes-test-1", False),
+        (["alert-01", "!alert-01"], "alert-01", False),  # exclusion wins
+        (["!*"], "alert-01", False),
+    ],
+)
+def test_is_selected(selectors, slug, expected):
+    assert is_selected(selectors, slug) is expected
+
+
+def test_select_slugs_with_exclusions_reports_unmatched_exclusions():
+    available = ["alert-Rennes-a", "alert-Rennes-test-1", "alert-Lille-a"]
+
+    selected, unmatched = select_slugs(
+        available, ["alert-Rennes*", "!alert-Rennes-test*", "!alert-Nantes*"]
+    )
+
+    assert selected == ["alert-Rennes-a"]
+    assert unmatched == ["!alert-Nantes*"]
+
+
+def test_only_exclusions_select_everything_else_including_target_only():
+    source = [alert("alert-Rennes-a"), alert("alert-Rennes-test-1"), alert("alert-Lille-a")]
+    target = [alert("alert-Rennes-test-old", "t1"), alert("alert-Lille-old", "t2")]
+
+    plan = build_plan(source, target, slugs=["!alert-Rennes-test*"])
+
+    assert [w.slug for w in plan.create] == ["alert-Lille-a", "alert-Rennes-a"]
+    assert plan.target_only == ["alert-Lille-old"]
+    assert not plan.is_blocked
+
+
+def test_exclusion_matching_nothing_blocks_with_its_own_reason():
+    plan = build_plan([alert("alert-Lille-a")], [], slugs=["!alert-Lile*"])
+
+    assert plan.missing_in_source == ["!alert-Lile*"]
+    assert plan.is_blocked
+    report = render_report(plan, dry_run=True, publish=False)
+    assert "`!alert-Lile*` : exclusion qui ne correspond à aucune alerte publiée" in report

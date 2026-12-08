@@ -219,7 +219,8 @@ scheduled: it runs on demand, from a one-off container.
      `localhost` in any copied field (uploads and links that would break once
      copied — fix them in the source first);
    - a `slugs` entry matching no published source alert (an exact slug that
-     is absent or unpublished, or a pattern that matches nothing).
+     is absent or unpublished, a pattern that matches nothing, or a `!`
+     exclusion that matches nothing — most likely a typo).
 5. Reports, with `check_noisezone_db`, the `alert_slug` values of
    `public.noisezone` (database `DB_*`) without a published alert on the
    target, now and after the run. Informative only: if the DB is unreachable,
@@ -240,7 +241,7 @@ scheduled: it runs on demand, from a one-off container.
 |---|---|---|
 | `dry_run` | `true` | Fetch, plan and report only; write nothing |
 | `publish` | `false` | `false`: write drafts, to review and publish in the target's Strapi admin. `true`: publish directly |
-| `slugs` | `[]` | `alert_slug` values to copy; empty list = every alert of the source. An entry is an exact slug or a pattern where `*` matches any characters: `alert-RennesMetropole*` = every slug starting with `alert-RennesMetropole`. Only `*` is special, matching is case-sensitive; entries can be mixed (`["alert-RennesMetropole*", "alert-01"]`) |
+| `slugs` | `[]` | `alert_slug` values to copy; empty list = every alert of the source. An entry is an exact slug or a pattern where `*` matches any characters: `alert-RennesMetropole*` = every slug starting with `alert-RennesMetropole`. A leading `!` excludes what it matches, whatever the order: `["alert-RennesMetropole*", "!alert-RennesMetropole-test*"]` = Rennes minus its test alerts; only exclusions (`["!alert-test*"]`) = every alert but those. Only `*` and a leading `!` are special, matching is case-sensitive; entries can be mixed (`["alert-RennesMetropole*", "alert-01"]`) |
 | `check_noisezone_db` | `true` | Report `public.noisezone` slugs without a published alert on the target |
 
 With `publish: false`, updating an alert already published on the target only
@@ -276,6 +277,8 @@ scalingo --app diag-bruit-dagster --region osc-fr1 run "${ONE_OFF_ENV[@]}" \
 
 # 2b. Or every alert of one territory (pattern with *)
   … --op-config "{\"dry_run\": false, \"slugs\": [\"alert-RennesMetropole*\"]}"
+#     …minus some of them (leading !)
+  … --op-config "{\"dry_run\": false, \"slugs\": [\"alert-RennesMetropole*\", \"!alert-RennesMetropole-test*\"]}"
 
 # 3. Write everything as drafts (then publish in the admin)…
   … --op-config "{\"dry_run\": false}"
@@ -309,7 +312,7 @@ the run is absent from the backup: delete it in the admin if needed.
 | File | Role |
 |---|---|
 | `src/dagster_project/defs/resources/strapi.py` | `StrapiResource`: generic Strapi 5 REST client (paginated reads, create/update with explicit `status`) |
-| `src/dagster_project/sync/noisezone_alerts.py` | Pure logic (no Dagster, no HTTP): `build_plan`, `select_slugs` (exact slugs and `*` patterns), `validate_alert`, `render_report`, `slugs_without_alert` |
+| `src/dagster_project/sync/noisezone_alerts.py` | Pure logic (no Dagster, no HTTP): `build_plan`, `select_slugs` (exact slugs, `*` patterns, `!` exclusions), `validate_alert`, `render_report`, `slugs_without_alert` |
 | `src/dagster_project/defs/jobs/noisezone_alerts.py` | Op `promote_noisezone_alerts` + job: fetch, plan, report, backup, write |
 | `tests/test_strapi_resource.py`, `tests/test_noisezone_alerts_sync.py`, `tests/test_noisezone_alerts_job.py` | Unit tests, no network (`uv run pytest tests/`) |
 

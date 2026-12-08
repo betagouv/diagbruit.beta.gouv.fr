@@ -78,7 +78,9 @@ Strapi 5 REST API. Invariants to keep when changing it:
 - manual only (no schedule/sensor), run from a one-off with the `STRAPI_*` vars passed
   as `-e` — the tokens are never stored on the app;
 - `slugs` config: `[]` = all; otherwise exact slugs and/or `*` patterns
-  (`alert-RennesMetropole*`, see `select_slugs`); an entry matching nothing blocks;
+  (`alert-RennesMetropole*`), `!` excludes (`!alert-RennesMetropole-test*`, always
+  wins; only exclusions = all but those), see `select_slugs`; any entry,
+  exclusions included, matching nothing blocks;
 - `dry_run=true` and `publish=false` (drafts) by default; any invalid alert blocks every
   write; the target is backed up to S3 (`noisezone_alerts/backups/`) before the first
   write, and nothing is written if that fails; it **never deletes** on the target;

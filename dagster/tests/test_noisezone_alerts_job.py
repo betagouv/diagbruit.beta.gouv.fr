@@ -204,6 +204,28 @@ def test_unmatched_pattern_is_named_in_the_failure(s3_put):
     assert target._writes == []
 
 
+def test_exclusion_restricts_writes(s3_put):
+    source, target = make(
+        [alert("alert-Rennes-a"), alert("alert-Rennes-test-1"), alert("alert-Lille")], []
+    )
+
+    run(source, target, dry_run=False, slugs=["alert-Rennes*", "!alert-Rennes-test*"])
+
+    assert target._writes == [("create", "alert-Rennes-a", "draft")]
+
+
+def test_unmatched_exclusion_is_named_in_the_failure(s3_put):
+    source, target = make([alert("alert-Lille")], [])
+
+    result = run(source, target, raise_on_error=False, dry_run=False, slugs=["!alert-Lile*"])
+
+    failure = result.failure_data_for_node("promote_noisezone_alerts")
+    assert "- !alert-Lile*: exclusion matching no published source alert" in (
+        failure.user_failure_data.description
+    )
+    assert target._writes == []
+
+
 def test_blocking_problem_only_warns_in_dry_run(s3_put):
     source, target = make([alert("bad", label="NOPE")], [])
     result = run(source, target)
