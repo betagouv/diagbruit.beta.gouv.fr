@@ -265,7 +265,7 @@ are matched literally, and matching is **case-sensitive**
 | `["*Rennes*"]` | slugs **containing** `Rennes` | `alert-RennesMetropole-01` |
 | `["alert-*-derogation*"]` | `alert-`, anything, `-derogation`, anything | `alert-BordeauxMetropole-derogation-implantation-generale` |
 | `["alert-Lille*calme"]` | starting with `alert-Lille` **and** ending with `calme` | `alert-Lille-zone-calme` |
-| `["*"]` | everything (same as `[]`) | – |
+| `["*"]` | everything — like `[]`, except that `["*"]` blocks when the source has no published alert at all | – |
 | `["alert-RennesMetropole*", "*-zone-calme", "alert-01"]` | the union: a slug is kept if **any** entry matches | – |
 
 **Exclusions.** An entry starting with `!` removes the slugs it matches
@@ -297,7 +297,7 @@ alert).
 | `true` | `true` | creations and modifications (default) |
 | `false` | `true` | only the alerts **already on** the target: updated (and published with `publish: true`) |
 | `true` | `false` | only the alerts **missing from** the target: created; existing ones are left as they are |
-| `false` | `false` | nothing (same as a dry-run) |
+| `false` | `false` | nothing is written, but unlike a dry-run the blocking rules still apply: an entry of `slugs` matching nothing fails the run |
 
 Left-out alerts are listed in the report under "Non créées (`create=false`)" /
 "Non modifiées (`modify=false`)", counted in the `skipped` output, and **not
@@ -338,22 +338,22 @@ scalingo --app diag-bruit-dagster --region osc-fr1 run "${ONE_OFF_ENV[@]}" \
 
 # 2. Write one alert as a draft, check it in the prod Strapi admin
 scalingo --app diag-bruit-dagster --region osc-fr1 run "${ONE_OFF_ENV[@]}" \
-  'cd dagster && python run_job.py noisezone_alerts_promote_job --op-config "{"dry_run": false, "slugs": ["alert-01"]}"'
+  'cd dagster && python run_job.py noisezone_alerts_promote_job --op-config "{\"dry_run\": false, \"slugs\": [\"alert-01\"]}"'
 
 # 2b. Or every alert of one territory (pattern with *)
-  … --op-config "{"dry_run": false, "slugs": ["alert-RennesMetropole*"]}"
+  … --op-config "{\"dry_run\": false, \"slugs\": [\"alert-RennesMetropole*\"]}"
 #     …minus some of them (leading !)
-  … --op-config "{"dry_run": false, "slugs": ["alert-RennesMetropole*", "!alert-RennesMetropole-test*"]}"
+  … --op-config "{\"dry_run\": false, \"slugs\": [\"alert-RennesMetropole*\", \"!alert-RennesMetropole-test*\"]}"
 
 # 3. Write everything as drafts (then publish in the admin)…
-  … --op-config "{"dry_run": false}"
+  … --op-config "{\"dry_run\": false}"
 #    …or write and publish directly
-  … --op-config "{"dry_run": false, "publish": true}"
+  … --op-config "{\"dry_run\": false, \"publish\": true}"
 
 # 4. Only update the alerts already on the target (create nothing)…
-  … --op-config "{"dry_run": false, "create": false}"
+  … --op-config "{\"dry_run\": false, \"create\": false}"
 #    …or only create the missing ones (touch nothing existing)
-  … --op-config "{"dry_run": false, "modify": false}"
+  … --op-config "{\"dry_run\": false, \"modify\": false}"
 ```
 
 Locally: same command without `scalingo … run`

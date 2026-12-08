@@ -4,7 +4,7 @@ const MARKDOWN_LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
 
 const SAFE_URL = /^(https?:\/\/|mailto:)/i;
 
-export const textToLinkInterpretor = (text: string): ReactNode => {
+export const renderMarkdownLinks = (text: string): ReactNode => {
   const nodes: ReactNode[] = [];
   let lastIndex = 0;
 
