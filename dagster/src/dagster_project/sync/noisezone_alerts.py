@@ -56,6 +56,8 @@ class SyncPlan:
     target_only: list[str] = field(default_factory=list)
     missing_in_source: list[str] = field(default_factory=list)
     invalid: dict[str, list[str]] = field(default_factory=dict)
+    skipped_create: list[str] = field(default_factory=list)
+    skipped_modify: list[str] = field(default_factory=list)
 
     @property
     def writes(self) -> list[AlertWrite]:
@@ -190,6 +192,8 @@ def build_plan(
     publish: bool = False,
     slugs: Iterable[str] | None = None,
     forbidden_hosts: Iterable[str] = (),
+    create: bool = True,
+    modify: bool = True,
 ) -> SyncPlan:
     """What to write on the target so its alerts match the source.
 
@@ -207,6 +211,11 @@ def build_plan(
       `!` excludes the slugs it matches (`!alert-RennesMetropole-test*`).
       Only exclusions = every alert but those. An entry (exclusions included)
       matching no published source alert blocks the plan.
+    - `create`: plan the alerts missing on the target (default True).
+    - `modify`: plan the alerts existing on the target, i.e. the updates and
+      the publications of an already-written draft (default True).
+      A write left out by either flag goes to `skipped_create` /
+      `skipped_modify` and is neither validated nor written.
     """
     source_by_slug = _index_by_slug(source_documents, "source")
     target_by_slug = _index_by_slug(target_documents, "target")
@@ -231,6 +240,9 @@ def build_plan(
         data = copied_data(source)
 
         if target is None:
+            if not create:
+                plan.skipped_create.append(slug)
+                continue
             write = AlertWrite(
                 slug=slug,
                 action="create",
@@ -240,6 +252,13 @@ def build_plan(
             plan.create.append(write)
         else:
             diff = changed_fields(source, target)
+            needs_publish = publish and (
+                slug not in published_by_slug
+                or bool(changed_fields(source, published_by_slug[slug]))
+            )
+            if (diff or needs_publish) and not modify:
+                plan.skipped_modify.append(slug)
+                continue
             if diff:
                 write = AlertWrite(
                     slug=slug,
@@ -249,10 +268,7 @@ def build_plan(
                     changed_fields=diff,
                 )
                 plan.update.append(write)
-            elif publish and (
-                slug not in published_by_slug
-                or changed_fields(source, published_by_slug[slug])
-            ):
+            elif needs_publish:
                 live = published_by_slug.get(slug)
                 write = AlertWrite(
                     slug=slug,
@@ -281,11 +297,21 @@ def slugs_without_alert(
     return sorted(set(filter(None, noisezone_slugs)) - set(alert_slugs))
 
 
-def render_report(plan: SyncPlan, *, dry_run: bool, publish: bool) -> str:
+def render_report(
+    plan: SyncPlan,
+    *,
+    dry_run: bool,
+    publish: bool,
+    create: bool = True,
+    modify: bool = True,
+) -> str:
     """Markdown summary of the plan, for the run metadata and the logs."""
     mode = "DRY-RUN (aucune écriture)" if dry_run else (
         "ÉCRITURE + publication" if publish else "ÉCRITURE en brouillon"
     )
+    if not (create and modify):
+        allowed = [name for name, on in (("création", create), ("modification", modify)) if on]
+        mode += " — " + (" et ".join(allowed) if allowed else "aucune action") + " uniquement"
     lines = [
         f"**Mode :** {mode}",
         "",
@@ -308,6 +334,14 @@ def render_report(plan: SyncPlan, *, dry_run: bool, publish: bool) -> str:
         for write in plan.writes:
             fields = ", ".join(write.changed_fields) or "-"
             lines.append(f"| `{write.slug}` | {write.action} | {fields} |")
+
+    if plan.skipped_create:
+        lines += ["", "### Non créées (`create=false`)"]
+        lines += [f"- `{slug}`" for slug in plan.skipped_create]
+
+    if plan.skipped_modify:
+        lines += ["", "### Non modifiées (`modify=false`)"]
+        lines += [f"- `{slug}`" for slug in plan.skipped_modify]
 
     if plan.target_only:
         lines += ["", "### Uniquement en cible (non supprimées)"]

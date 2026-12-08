@@ -13,6 +13,8 @@ Safe by default:
 - `dry_run` (default true): fetch, plan, report — nothing is written.
 - `publish` (default false): writes land as drafts on the target, to be
   reviewed and published in the Strapi admin.
+- `create` / `modify` (default true): set one to false to only create the
+  missing alerts, or only modify the existing ones.
 - Any invalid alert among those to write (see `validate_alert`) blocks every
   write. Alerts already identical on the target are not re-validated.
 - The target's alerts are backed up to S3 before the first write.
@@ -52,6 +54,11 @@ class NoisezoneAlertsPromoteConfig(Config):
     """alert_slug values to copy; `*` matches any characters
     (`alert-RennesMetropole*`), a leading `!` excludes
     (`!alert-RennesMetropole-test*`). Empty (default) = every alert of the source."""
+    create: bool = True
+    """Create the alerts missing on the target. False = leave them out (reported)."""
+    modify: bool = True
+    """Update (and, with `publish`, publish) the alerts already on the target.
+    False = leave them out (reported)."""
     check_noisezone_db: bool = True
     """Report `public.noisezone` slugs (DB_HOST) left without a published alert."""
 
@@ -90,11 +97,19 @@ def promote_noisezone_alerts(
         # An empty list means "no restriction", not "no alert".
         slugs=[s.strip() for s in config.slugs if s.strip()] or None,
         forbidden_hosts=[source_host],
+        create=config.create,
+        modify=config.modify,
     )
 
     published_slugs = {d[SLUG_FIELD] for d in target_published}
 
-    report = render_report(plan, dry_run=config.dry_run, publish=config.publish)
+    report = render_report(
+        plan,
+        dry_run=config.dry_run,
+        publish=config.publish,
+        create=config.create,
+        modify=config.modify,
+    )
     if config.check_noisezone_db:
         report += _noisezone_coverage_section(context, plan, published_slugs, config.publish)
     context.log.info("\n" + report)
@@ -180,6 +195,7 @@ def _summary(plan: SyncPlan) -> dict[str, int]:
         "to_publish": len(plan.publish),
         "unchanged": len(plan.unchanged),
         "target_only": len(plan.target_only),
+        "skipped": len(plan.skipped_create) + len(plan.skipped_modify),
         "blocking": len(plan.invalid) + len(plan.missing_in_source),
     }
 
