@@ -242,6 +242,8 @@ scheduled: it runs on demand, from a one-off container.
 | `dry_run` | `true` | Fetch, plan and report only; write nothing |
 | `publish` | `false` | `false`: write drafts, to review and publish in the target's Strapi admin. `true`: publish directly |
 | `slugs` | `[]` | `alert_slug` values to copy; empty list = every alert of the source. An entry is an exact slug or a pattern where `*` matches any characters: `alert-RennesMetropole*` = every slug starting with `alert-RennesMetropole`. A leading `!` excludes what it matches, whatever the order: `["alert-RennesMetropole*", "!alert-RennesMetropole-test*"]` = Rennes minus its test alerts; only exclusions (`["!alert-test*"]`) = every alert but those. Only `*` and a leading `!` are special, matching is case-sensitive; entries can be mixed (`["alert-RennesMetropole*", "alert-01"]`) |
+| `create` | `true` | Create the alerts missing on the target. `false`: leave them out (listed under "Non créées" in the report, not validated) |
+| `modify` | `true` | Update the alerts already on the target (and, with `publish: true`, publish an already-written draft). `false`: leave them out (listed under "Non modifiées") |
 | `check_noisezone_db` | `true` | Report `public.noisezone` slugs without a published alert on the target |
 
 With `publish: false`, updating an alert already published on the target only
@@ -273,17 +275,22 @@ scalingo --app diag-bruit-dagster --region osc-fr1 run "${ONE_OFF_ENV[@]}" \
 
 # 2. Write one alert as a draft, check it in the prod Strapi admin
 scalingo --app diag-bruit-dagster --region osc-fr1 run "${ONE_OFF_ENV[@]}" \
-  'cd dagster && python run_job.py noisezone_alerts_promote_job --op-config "{\"dry_run\": false, \"slugs\": [\"alert-01\"]}"'
+  'cd dagster && python run_job.py noisezone_alerts_promote_job --op-config "{"dry_run": false, "slugs": ["alert-01"]}"'
 
 # 2b. Or every alert of one territory (pattern with *)
-  … --op-config "{\"dry_run\": false, \"slugs\": [\"alert-RennesMetropole*\"]}"
+  … --op-config "{"dry_run": false, "slugs": ["alert-RennesMetropole*"]}"
 #     …minus some of them (leading !)
-  … --op-config "{\"dry_run\": false, \"slugs\": [\"alert-RennesMetropole*\", \"!alert-RennesMetropole-test*\"]}"
+  … --op-config "{"dry_run": false, "slugs": ["alert-RennesMetropole*", "!alert-RennesMetropole-test*"]}"
 
 # 3. Write everything as drafts (then publish in the admin)…
-  … --op-config "{\"dry_run\": false}"
+  … --op-config "{"dry_run": false}"
 #    …or write and publish directly
-  … --op-config "{\"dry_run\": false, \"publish\": true}"
+  … --op-config "{"dry_run": false, "publish": true}"
+
+# 4. Only update the alerts already on the target (create nothing)…
+  … --op-config "{"dry_run": false, "create": false}"
+#    …or only create the missing ones (touch nothing existing)
+  … --op-config "{"dry_run": false, "modify": false}"
 ```
 
 Locally: same command without `scalingo … run`

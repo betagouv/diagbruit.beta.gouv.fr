@@ -81,6 +81,9 @@ Strapi 5 REST API. Invariants to keep when changing it:
   (`alert-RennesMetropole*`), `!` excludes (`!alert-RennesMetropole-test*`, always
   wins; only exclusions = all but those), see `select_slugs`; any entry,
   exclusions included, matching nothing blocks;
+- `create`/`modify` (both true by default) restrict the writes to creations or to
+  modifications (updates + publications); left-out alerts are reported in
+  `skipped_create`/`skipped_modify`, never validated nor written;
 - `dry_run=true` and `publish=false` (drafts) by default; any invalid alert blocks every
   write; the target is backed up to S3 (`noisezone_alerts/backups/`) before the first
   write, and nothing is written if that fails; it **never deletes** on the target;

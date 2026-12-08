@@ -109,7 +109,7 @@ def test_dry_run_is_the_default_and_writes_nothing(s3_put):
     assert result.success
     assert result.output_for_node("promote_noisezone_alerts") == {
         "written": 0, "to_create": 1, "to_update": 1, "to_publish": 0,
-        "unchanged": 0, "target_only": 0, "blocking": 0,
+        "unchanged": 0, "target_only": 0, "skipped": 0, "blocking": 0,
     }
     assert target._writes == []
     s3_put.assert_not_called()
@@ -124,6 +124,25 @@ def test_apply_writes_drafts_after_backup(s3_put):
     assert target._writes == [("create", "new", "draft"), ("update", "tgta", "draft")]
     s3_put.assert_called_once()
     assert s3_put.call_args.kwargs["Key"].startswith("noisezone_alerts/backups/cms.example.fr/")
+
+
+def test_create_false_only_modifies(s3_put):
+    source, target = make([alert("new"), alert("a", reference="v2")], [alert("a", "tgta")])
+
+    result = run(source, target, dry_run=False, create=False)
+
+    assert result.success
+    assert target._writes == [("update", "tgta", "draft")]
+    assert result.output_for_node("promote_noisezone_alerts")["skipped"] == 1
+
+
+def test_modify_false_only_creates(s3_put):
+    source, target = make([alert("new"), alert("a", reference="v2")], [alert("a", "tgta")])
+
+    result = run(source, target, dry_run=False, modify=False)
+
+    assert result.success
+    assert target._writes == [("create", "new", "draft")]
 
 
 def test_publish_flag_publishes(s3_put):

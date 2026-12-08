@@ -159,6 +159,55 @@ def test_publish_refreshes_a_stale_live_version():
     ]
 
 
+# ------------------------------------------------------- create / modify
+
+
+def test_create_false_leaves_missing_alerts_out():
+    source = [alert("new"), alert("a", reference="v2")]
+    target = [alert("a", "tgta")]
+
+    plan = build_plan(source, target, create=False)
+
+    assert plan.create == []
+    assert [w.slug for w in plan.update] == ["a"]
+    assert plan.skipped_create == ["new"]
+    assert plan.skipped_modify == []
+
+
+def test_modify_false_leaves_updates_and_publications_out():
+    source = [alert("new"), alert("a", reference="v2"), alert("b")]
+    target = [alert("a", "tgta"), alert("b", "tgtb")]  # b: identical draft, not live
+
+    plan = build_plan(source, target, publish=True, modify=False)
+
+    assert [w.slug for w in plan.create] == ["new"]
+    assert plan.update == [] and plan.publish == []
+    assert plan.skipped_modify == ["a", "b"]
+
+
+def test_skipped_alerts_are_not_validated():
+    plan = build_plan([alert("bad", label="NOPE")], [], create=False)
+
+    assert not plan.is_blocked
+    assert plan.skipped_create == ["bad"]
+
+
+def test_identical_alert_stays_unchanged_with_modify_false():
+    plan = build_plan([alert("a")], [alert("a", "tgta")], modify=False)
+
+    assert plan.unchanged == ["a"]
+    assert plan.skipped_modify == []
+
+
+def test_report_shows_mode_and_skipped_alerts():
+    plan = build_plan([alert("new"), alert("a", reference="v2")], [alert("a", "tgta")], create=False)
+
+    report = render_report(plan, dry_run=True, publish=False, create=False)
+
+    assert "modification uniquement" in report
+    assert "### Non créées (`create=false`)\n- `new`" in report
+
+
 def test_published_document_without_slug_cannot_be_planned():
     with pytest.raises(SyncPlanError, match=r"target \(published\)"):
         build_plan([], [], target_published_documents=[{"documentId": "x"}])
