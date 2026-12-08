@@ -64,80 +64,78 @@ const PublicLayout = ({ children }: PublicLayoutProps) => {
           className={cx(classes.testNotice)}
         />
       )}
-      <Header
-        className={cx(classes.header)}
-        brandTop={
-          <>
-            République
-            <br />
-            Française
-          </>
-        }
-        quickAccessItems={[
-          {
-            iconId: "ri-flashlight-line",
-            text: "Nouveautés",
-            linkProps: {
-              href: "/changelogs",
-            },
-          },
-          ...(!isMobile ? [
-            <div key="header-search" className={cx(classes.searchContainer)}>
-              <AddressSearch
-                id="header-address-search"
-                placeholder="Rechercher une adresse..."
-                light
-                onValueSelected={(feature: AddressFeature | null) => {
-                  trackMatomoEvent("Action", "Header address search", "header-search-address");
-                  navigate({
-                    pathname: "/diagnostic",
-                    search: `?address=${encode(feature)}`,
-                  });
-                }}
-              />
-            </div>
-          ] : []),
-        ]}
-        serviceTitle="diagBruit"
-        serviceTagline={
-          <span data-nosnippet>
-            Intégrez les risques sonores dès la conception d'un projet immobilier
-          </span>
-        }
-        operatorLogo={{
-          alt: "Cerema, climat et territoires de demain",
-          imgUrl: "/images/cerema.svg",
-          orientation: "horizontal",
-        }}
-        homeLinkProps={{
-          href: "/",
-          title: "Accueil - diagBruit",
-        }}
-        navigation={[
-          {
-            isActive: pathname === "/",
-            linkProps: {
-              href: '/',
-            },
-            text: 'Accueil'
-          },
-          {
-            isActive: pathname.startsWith("/diagnostic"),
-            linkProps: {
-              href: '/diagnostic',
-            },
-            text: 'Analyser une parcelle'
-          },
-          {
-            isActive: pathname.startsWith("/preco"),
-            linkProps: {
-              href: '/preco',
-            },
-            text: 'Se protéger du bruit'
+      <div data-nosnippet>
+        <Header
+          className={cx(classes.header)}
+          brandTop={
+            <>
+              République
+              <br />
+              Française
+            </>
           }
-        ]}
-        id="fr-header-simple-header"
-      />
+          quickAccessItems={[
+            {
+              iconId: "ri-flashlight-line",
+              text: "Nouveautés",
+              linkProps: {
+                href: "/changelogs",
+              },
+            },
+            ...(!isMobile ? [
+              <div key="header-search" className={cx(classes.searchContainer)}>
+                <AddressSearch
+                  id="header-address-search"
+                  placeholder="Rechercher une adresse..."
+                  light
+                  onValueSelected={(feature: AddressFeature | null) => {
+                    trackMatomoEvent("Action", "Header address search", "header-search-address");
+                    navigate({
+                      pathname: "/diagnostic",
+                      search: `?address=${encode(feature)}`,
+                    });
+                  }}
+                />
+              </div>
+            ] : []),
+          ]}
+          serviceTitle="diagBruit"
+          serviceTagline="Intégrez les risques sonores dès la conception d'un projet immobilier"
+          operatorLogo={{
+            alt: "Cerema, climat et territoires de demain",
+            imgUrl: "/images/cerema.svg",
+            orientation: "horizontal",
+          }}
+          homeLinkProps={{
+            href: "/",
+            title: "Accueil - diagBruit",
+          }}
+          navigation={[
+            {
+              isActive: pathname === "/",
+              linkProps: {
+                href: '/',
+              },
+              text: 'Accueil'
+            },
+            {
+              isActive: pathname.startsWith("/diagnostic"),
+              linkProps: {
+                href: '/diagnostic',
+              },
+              text: 'Analyser une parcelle'
+            },
+            {
+              isActive: pathname.startsWith("/preco"),
+              linkProps: {
+                href: '/preco',
+              },
+              text: 'Se protéger du bruit'
+            }
+          ]}
+          id="fr-header-simple-header"
+        />
+      </div>
       <Notice
         title={
           <>
