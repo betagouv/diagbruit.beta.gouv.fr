@@ -241,13 +241,76 @@ scheduled: it runs on demand, from a one-off container.
 |---|---|---|
 | `dry_run` | `true` | Fetch, plan and report only; write nothing |
 | `publish` | `false` | `false`: write drafts, to review and publish in the target's Strapi admin. `true`: publish directly |
-| `slugs` | `[]` | `alert_slug` values to copy; empty list = every alert of the source. An entry is an exact slug or a pattern where `*` matches any characters: `alert-RennesMetropole*` = every slug starting with `alert-RennesMetropole`. A leading `!` excludes what it matches, whatever the order: `["alert-RennesMetropole*", "!alert-RennesMetropole-test*"]` = Rennes minus its test alerts; only exclusions (`["!alert-test*"]`) = every alert but those. Only `*` and a leading `!` are special, matching is case-sensitive; entries can be mixed (`["alert-RennesMetropole*", "alert-01"]`) |
-| `create` | `true` | Create the alerts missing on the target. `false`: leave them out (listed under "Non créées" in the report, not validated) |
-| `modify` | `true` | Update the alerts already on the target (and, with `publish: true`, publish an already-written draft). `false`: leave them out (listed under "Non modifiées") |
+| `slugs` | `[]` | Alerts to copy; empty list = every alert of the source. Exact slugs, `*` patterns and `!` exclusions, see [Selecting alerts](#selecting-alerts-slugs) |
+| `create` | `true` | Create the alerts missing on the target, see [Restricting the actions](#restricting-the-actions-create--modify) |
+| `modify` | `true` | Update (and, with `publish: true`, publish) the alerts already on the target, see [Restricting the actions](#restricting-the-actions-create--modify) |
 | `check_noisezone_db` | `true` | Report `public.noisezone` slugs without a published alert on the target |
 
 With `publish: false`, updating an alert already published on the target only
 changes its draft: the live version stays until it is published in the admin.
+
+### Selecting alerts (`slugs`)
+
+Each entry is an exact `alert_slug`, or a pattern where `*` stands for any
+characters (none included). Only `*` and a leading `!` are special: `?`, `[`…
+are matched literally, and matching is **case-sensitive**
+(`*rennes*` does not match `alert-RennesMetropole-01`).
+
+| `slugs` | Selects | e.g. matches |
+|---|---|---|
+| `[]` | every published alert of the source | – |
+| `["alert-01"]` | exactly this slug | `alert-01` |
+| `["alert-test*"]` | slugs **starting** with `alert-test` | `alert-test-zone-1` |
+| `["*-zone-calme"]` | slugs **ending** with `-zone-calme` | `alert-Lille-zone-calme` |
+| `["*Rennes*"]` | slugs **containing** `Rennes` | `alert-RennesMetropole-01` |
+| `["alert-*-derogation*"]` | `alert-`, anything, `-derogation`, anything | `alert-BordeauxMetropole-derogation-implantation-generale` |
+| `["alert-Lille*calme"]` | starting with `alert-Lille` **and** ending with `calme` | `alert-Lille-zone-calme` |
+| `["*"]` | everything (same as `[]`) | – |
+| `["alert-RennesMetropole*", "*-zone-calme", "alert-01"]` | the union: a slug is kept if **any** entry matches | – |
+
+**Exclusions.** An entry starting with `!` removes the slugs it matches
+(`*` works the same after the `!`):
+
+| `slugs` | Selects |
+|---|---|
+| `["alert-RennesMetropole*", "!alert-RennesMetropole-test*"]` | Rennes, minus its test alerts |
+| `["!alert-test*"]` | only exclusions: every alert **but** those |
+| `["!*-zone-calme", "!alert-01"]` | every alert but the calm zones and `alert-01` |
+| `["!alert-RennesMetropole-test*", "alert-RennesMetropole*"]` | same as the first line: an exclusion **always wins**, whatever the order |
+| `["alert-01", "!alert-01"]` | nothing |
+
+**Blocking.** Any entry — exact slug, pattern or exclusion — that matches no
+published alert of the source blocks the run (in dry-run: a warning). For an
+exclusion it is most likely a typo (`!alert-Lile*`) that would let through what
+it was meant to hold back. Alerts only present on the target are filtered by
+the same entries in the report.
+
+### Restricting the actions (`create` / `modify`)
+
+By default the job creates the alerts missing on the target and modifies the
+existing ones. `modify` covers both the updates and, with `publish: true`, the
+publication of a draft already identical to the source (it changes an existing
+alert).
+
+| `create` | `modify` | Writes |
+|---|---|---|
+| `true` | `true` | creations and modifications (default) |
+| `false` | `true` | only the alerts **already on** the target: updated (and published with `publish: true`) |
+| `true` | `false` | only the alerts **missing from** the target: created; existing ones are left as they are |
+| `false` | `false` | nothing (same as a dry-run) |
+
+Left-out alerts are listed in the report under "Non créées (`create=false`)" /
+"Non modifiées (`modify=false`)", counted in the `skipped` output, and **not
+validated**: with `create: false`, an invalid new alert on the source does not
+block the updates. The mode is recalled at the top of the report
+(e.g. "ÉCRITURE en brouillon — modification uniquement").
+
+Everything combines with `slugs` and `publish`, e.g. update and publish only
+Rennes' existing alerts, test ones excluded:
+
+```bash
+--op-config '{"dry_run": false, "publish": true, "create": false, "slugs": ["alert-RennesMetropole*", "!alert-RennesMetropole-test*"]}'
+```
 
 ### Prerequisites
 
