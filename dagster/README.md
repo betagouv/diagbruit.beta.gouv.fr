@@ -196,6 +196,9 @@ diagnostic time. A slug with no published alert in a CMS shows a PLU zone
 (preprod) to a **target** CMS (prod) through the Strapi REST API. It is never
 scheduled: it runs on demand, from a one-off container.
 
+Step-by-step walkthrough for non-technical users (in French):
+[docs/guide-copie-alertes-preprod-prod.md](docs/guide-copie-alertes-preprod-prod.md).
+
 ### What it does
 
 1. Refuses to run if source and target are the same host.
