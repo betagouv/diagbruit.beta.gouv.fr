@@ -10,6 +10,7 @@
   "options": {
     "draftAndPublish": true
   },
+  "pluginOptions": {},
   "attributes": {
     "title": {
       "type": "string"
@@ -21,28 +22,29 @@
     },
     "content": {
       "type": "customField",
+      "customField": "plugin::ckeditor5.CKEditor",
       "options": {
         "preset": "defaultHtml"
-      },
-      "customField": "plugin::ckeditor5.CKEditor"
+      }
     },
     "source": {
       "type": "string",
-      "required": true,
-      "default": "Plan Local d'Urbanisme"
+      "default": "Plan Local d'Urbanisme [Format Lien](url)",
+      "required": true
     },
     "reference": {
       "type": "string",
+      "default": "[Format Lien](url)",
       "required": true
     },
     "label": {
       "type": "enumeration",
+      "required": true,
+      "default": "ZONE SOUMISE AU BRUIT",
       "enum": [
         "ZONE SOUMISE AU BRUIT",
         "ZONE CALME"
-      ],
-      "required": true,
-      "default": "ZONE SOUMISE AU BRUIT"
+      ]
     }
   }
 }

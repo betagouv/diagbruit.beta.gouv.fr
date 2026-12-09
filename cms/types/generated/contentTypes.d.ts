@@ -925,10 +925,12 @@ export interface ApiNoisezoneAlertNoisezoneAlert
     > &
       Schema.Attribute.Private;
     publishedAt: Schema.Attribute.DateTime;
-    reference: Schema.Attribute.String & Schema.Attribute.Required;
+    reference: Schema.Attribute.String &
+      Schema.Attribute.Required &
+      Schema.Attribute.DefaultTo<'[Format Lien](url)'>;
     source: Schema.Attribute.String &
       Schema.Attribute.Required &
-      Schema.Attribute.DefaultTo<"Plan Local d'Urbanisme">;
+      Schema.Attribute.DefaultTo<"Plan Local d'Urbanisme [Format Lien](url)">;
     title: Schema.Attribute.String;
     updatedAt: Schema.Attribute.DateTime;
     updatedBy: Schema.Attribute.Relation<'oneToOne', 'admin::user'> &
