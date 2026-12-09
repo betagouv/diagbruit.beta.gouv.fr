@@ -103,9 +103,11 @@ dynamically and owns the dbt step, so there are no per-domain "ingest + dbt" job
 | `soundclassification_ingest_job` | `soundclassification` group, ingest stages only |
 | `ci_landing_by_codedept_job` | landing-only (no launchers): S3 `_source/` → PostGIS for one dept + the committed `departements` fixture. Needs only AWS creds. Run in CI via `python ci_ingest.py ci_landing_by_codedept_job 033` |
 | `box_token_refresh_job` | `box_token_refresh` (run by the sensor) |
+| `noisezone_alerts_promote_job` | not an ingest job: copies the Strapi `noisezone-alert` documents from one CMS to another (preprod → prod). Manual only, see [Copying noisezone alerts between CMS](#copying-noisezone-alerts-between-cms-preprod--prod) |
 
 Run a single named job for one partition from the CLI with
-`uv run python run_job.py <job_name> 033`.
+`uv run python run_job.py <job_name> 033`. Pass op config with
+`--op-config '<json>'` (given to every op of the job).
 
 ---
 
@@ -182,10 +184,224 @@ scalingo --app diag-bruit-dagster --region osc-fr1 run \
 
 ---
 
+## Copying noisezone alerts between CMS (preprod → prod)
+
+The PLU zones (`public.noisezone`, ingested by the `noisezone` group) only carry
+an `alert_slug`. Their text (title, HTML content, source, reference, label) lives
+in the Strapi `noisezone-alert` collection, which FastAPI resolves per slug at
+diagnostic time. A slug with no published alert in a CMS shows a PLU zone
+**without text** in that environment.
+
+`noisezone_alerts_promote_job` copies those alerts from a **source** CMS
+(preprod) to a **target** CMS (prod) through the Strapi REST API. It is never
+scheduled: it runs on demand, from a one-off container.
+
+Step-by-step walkthrough for non-technical users (in French):
+[docs/guide-copie-alertes-preprod-prod.md](docs/guide-copie-alertes-preprod-prod.md).
+
+### What it does
+
+1. Refuses to run if source and target are the same host.
+2. Reads the source's **published** alerts (drafts in progress are never
+   copied), and the target's alerts (draft versions + published ones).
+3. Plans the copy, matching alerts by `alert_slug` (never by id: ids differ
+   between environments):
+   - **create**: on the source only;
+   - **update**: on both, with a difference in `title`, `content`, `source`,
+     `reference` or `label` (HTML formatting whitespace is ignored);
+   - **publish**: the target's draft already matches, but its live version is
+     missing or differs (e.g. a first run wrote drafts); only with
+     `publish: true`;
+   - **unchanged**;
+   - **target only**: reported, **never deleted**.
+4. Validates every alert to write. Any problem **blocks every write**:
+   - `source`, `reference`, `label` empty (`title` may be empty);
+   - `label` other than `ZONE SOUMISE AU BRUIT` / `ZONE CALME`;
+   - `content` without text (the zone would show no text);
+   - a URL to the source CMS host, to a host containing `preprod`, or to
+     `localhost` in any copied field (uploads and links that would break once
+     copied — fix them in the source first);
+   - a `slugs` entry matching no published source alert (an exact slug that
+     is absent or unpublished, a pattern that matches nothing, or a `!`
+     exclusion that matches nothing — most likely a typo).
+5. Reports, with `check_noisezone_db`, the `alert_slug` values of
+   `public.noisezone` (database `DB_*`) without a published alert on the
+   target, now and after the run. Informative only: if the DB is unreachable,
+   the report says so and the run goes on.
+6. Prints the report (Markdown) in the logs and stores it in the run metadata
+   (Dagster UI → run → `promote_noisezone_alerts` → output metadata).
+7. **Only when `dry_run: false`** and there is something to write:
+   1. backs up the target's alerts (drafts + published) to
+      `s3://$AWS_S3_BUCKET/noisezone_alerts/backups/<target host>/<UTC date>_<run_id>.json`
+      — if the backup fails, nothing is written;
+   2. writes the alerts one by one, as drafts (or published with
+      `publish: true`). The run stops at the first failed write; the error
+      gives how many were written and the backup path.
+
+### Config
+
+| Key | Default | Description |
+|---|---|---|
+| `dry_run` | `true` | Fetch, plan and report only; write nothing |
+| `publish` | `false` | `false`: write drafts, to review and publish in the target's Strapi admin. `true`: publish directly |
+| `slugs` | `[]` | Alerts to copy; empty list = every alert of the source. Exact slugs, `*` patterns and `!` exclusions, see [Selecting alerts](#selecting-alerts-slugs) |
+| `create` | `true` | Create the alerts missing on the target, see [Restricting the actions](#restricting-the-actions-create--modify) |
+| `modify` | `true` | Update (and, with `publish: true`, publish) the alerts already on the target, see [Restricting the actions](#restricting-the-actions-create--modify) |
+| `check_noisezone_db` | `true` | Report `public.noisezone` slugs without a published alert on the target |
+
+With `publish: false`, updating an alert already published on the target only
+changes its draft: the live version stays until it is published in the admin.
+
+### Selecting alerts (`slugs`)
+
+Each entry is an exact `alert_slug`, or a pattern where `*` stands for any
+characters (none included). Only `*` and a leading `!` are special: `?`, `[`…
+are matched literally, and matching is **case-sensitive**
+(`*rennes*` does not match `alert-RennesMetropole-01`).
+
+| `slugs` | Selects | e.g. matches |
+|---|---|---|
+| `[]` | every published alert of the source | – |
+| `["alert-01"]` | exactly this slug | `alert-01` |
+| `["alert-test*"]` | slugs **starting** with `alert-test` | `alert-test-zone-1` |
+| `["*-zone-calme"]` | slugs **ending** with `-zone-calme` | `alert-Lille-zone-calme` |
+| `["*Rennes*"]` | slugs **containing** `Rennes` | `alert-RennesMetropole-01` |
+| `["alert-*-derogation*"]` | `alert-`, anything, `-derogation`, anything | `alert-BordeauxMetropole-derogation-implantation-generale` |
+| `["alert-Lille*calme"]` | starting with `alert-Lille` **and** ending with `calme` | `alert-Lille-zone-calme` |
+| `["*"]` | everything — like `[]`, except that `["*"]` blocks when the source has no published alert at all | – |
+| `["alert-RennesMetropole*", "*-zone-calme", "alert-01"]` | the union: a slug is kept if **any** entry matches | – |
+
+**Exclusions.** An entry starting with `!` removes the slugs it matches
+(`*` works the same after the `!`):
+
+| `slugs` | Selects |
+|---|---|
+| `["alert-RennesMetropole*", "!alert-RennesMetropole-test*"]` | Rennes, minus its test alerts |
+| `["!alert-test*"]` | only exclusions: every alert **but** those |
+| `["!*-zone-calme", "!alert-01"]` | every alert but the calm zones and `alert-01` |
+| `["!alert-RennesMetropole-test*", "alert-RennesMetropole*"]` | same as the first line: an exclusion **always wins**, whatever the order |
+| `["alert-01", "!alert-01"]` | nothing |
+
+**Blocking.** Any entry — exact slug, pattern or exclusion — that matches no
+published alert of the source blocks the run (in dry-run: a warning). For an
+exclusion it is most likely a typo (`!alert-Lile*`) that would let through what
+it was meant to hold back. Alerts only present on the target are filtered by
+the same entries in the report.
+
+### Restricting the actions (`create` / `modify`)
+
+By default the job creates the alerts missing on the target and modifies the
+existing ones. `modify` covers both the updates and, with `publish: true`, the
+publication of a draft already identical to the source (it changes an existing
+alert).
+
+| `create` | `modify` | Writes |
+|---|---|---|
+| `true` | `true` | creations and modifications (default) |
+| `false` | `true` | only the alerts **already on** the target: updated (and published with `publish: true`) |
+| `true` | `false` | only the alerts **missing from** the target: created; existing ones are left as they are |
+| `false` | `false` | nothing is written, but unlike a dry-run the blocking rules still apply: an entry of `slugs` matching nothing fails the run |
+
+Left-out alerts are listed in the report under "Non créées (`create=false`)" /
+"Non modifiées (`modify=false`)", counted in the `skipped` output, and **not
+validated**: with `create: false`, an invalid new alert on the source does not
+block the updates. The mode is recalled at the top of the report
+(e.g. "ÉCRITURE en brouillon — modification uniquement").
+
+Everything combines with `slugs` and `publish`, e.g. update and publish only
+Rennes' existing alerts, test ones excluded:
+
+```bash
+--op-config '{"dry_run": false, "publish": true, "create": false, "slugs": ["alert-RennesMetropole*", "!alert-RennesMetropole-test*"]}'
+```
+
+### Prerequisites
+
+- **Target (prod) Strapi**: a *custom* API token (Settings → API Tokens) with,
+  on `Noisezone-alert`, only `find`, `findOne`, `create`, `update` — no
+  `delete`, no other content type.
+- **Source (preprod) Strapi**: a *read-only* API token.
+- **Same `noisezone-alert` schema** on both CMS (deploy the CMS to both first).
+- The one-off container's AWS credentials (backup) and, for the coverage
+  check, `DB_*` pointing to the target environment's database.
+
+The tokens are passed to the one-off only (`-e`), never stored on the app.
+
+### Running it
+
+```bash
+# Common env: target DB (coverage check) + both CMS (an array: works in bash and zsh)
+ONE_OFF_ENV=(-e DB_HOST=<prod> -e DB_PORT=<prod> -e DB_NAME=<prod> -e DB_USER=<prod> -e DB_PASSWORD=<prod>
+  -e STRAPI_SOURCE_URL=https://<cms-preprod> -e STRAPI_SOURCE_TOKEN=<read-only token>
+  -e STRAPI_TARGET_URL=https://cms.diagbruit.beta.gouv.fr -e STRAPI_TARGET_TOKEN=<write token>)
+
+# 1. Dry-run (default): read the report
+scalingo --app diag-bruit-dagster --region osc-fr1 run "${ONE_OFF_ENV[@]}" \
+  'cd dagster && python run_job.py noisezone_alerts_promote_job'
+
+# 2. Write one alert as a draft, check it in the prod Strapi admin
+scalingo --app diag-bruit-dagster --region osc-fr1 run "${ONE_OFF_ENV[@]}" \
+  'cd dagster && python run_job.py noisezone_alerts_promote_job --op-config "{\"dry_run\": false, \"slugs\": [\"alert-01\"]}"'
+
+# 2b. Or every alert of one territory (pattern with *)
+  … --op-config "{\"dry_run\": false, \"slugs\": [\"alert-RennesMetropole*\"]}"
+#     …minus some of them (leading !)
+  … --op-config "{\"dry_run\": false, \"slugs\": [\"alert-RennesMetropole*\", \"!alert-RennesMetropole-test*\"]}"
+
+# 3. Write everything as drafts (then publish in the admin)…
+  … --op-config "{\"dry_run\": false}"
+#    …or write and publish directly
+  … --op-config "{\"dry_run\": false, \"publish\": true}"
+
+# 4. Only update the alerts already on the target (create nothing)…
+  … --op-config "{\"dry_run\": false, \"create\": false}"
+#    …or only create the missing ones (touch nothing existing)
+  … --op-config "{\"dry_run\": false, \"modify\": false}"
+```
+
+Locally: same command without `scalingo … run`
+(`uv run python run_job.py noisezone_alerts_promote_job`). `run_job.py` loads
+`dagster/.env` (already-set variables win), which must define `DAGSTER_HOME`
+(absolute path of `dagster/`) and `DAGSTER_POSTGRES_URL` (see `dagster.yaml`). From the Dagster UI,
+the same keys go in the Launchpad under
+`ops.promote_noisezone_alerts.config`, the `STRAPI_*` variables being then
+those of the Dagster app.
+
+FastAPI caches Strapi reads for a few minutes: a published change may take
+that long to show in diagnostics.
+
+### Restoring the target
+
+There is no automatic restore. The backup JSON holds, at the time of the run,
+the target's `drafts` and `published` documents (full Strapi REST payloads).
+To roll an alert back, copy its fields (`title`, `content`, `source`,
+`reference`, `label`) from `published` (live version) or `drafts` back into
+the target's Strapi admin, or `PUT` them with the API
+(`/api/noisezone-alerts/<documentId>?status=published`). An alert created by
+the run is absent from the backup: delete it in the admin if needed.
+
+### Code
+
+| File | Role |
+|---|---|
+| `src/dagster_project/defs/resources/strapi.py` | `StrapiResource`: generic Strapi 5 REST client (paginated reads, create/update with explicit `status`) |
+| `src/dagster_project/sync/noisezone_alerts.py` | Pure logic (no Dagster, no HTTP): `build_plan`, `select_slugs` (exact slugs, `*` patterns, `!` exclusions), `validate_alert`, `render_report`, `slugs_without_alert` |
+| `src/dagster_project/defs/jobs/noisezone_alerts.py` | Op `promote_noisezone_alerts` + job: fetch, plan, report, backup, write |
+| `tests/test_strapi_resource.py`, `tests/test_noisezone_alerts_sync.py`, `tests/test_noisezone_alerts_job.py` | Unit tests, no network (`uv run pytest tests/`) |
+
+---
+
 ## Resources
 
 ### `BoxResource`
 Authenticates to Box using OAuth2. The access token is persisted in the `box_tokens` table in PostgreSQL so it survives restarts. Requires the token to be seeded once manually via `box_auth.py`.
+
+### `StrapiResource`
+Generic Strapi 5 REST client (`defs/resources/strapi.py`), authenticated with an
+API token. Registered twice: `strapi_source` (`STRAPI_SOURCE_*`) and
+`strapi_target` (`STRAPI_TARGET_*`), used by `noisezone_alerts_promote_job`.
+Every write states its `status` (`draft` / `published`) explicitly; only reads
+are retried; errors never contain the token.
 
 ### S3
 Uses boto3. The bucket and credentials are read from environment variables (see below).
@@ -207,6 +423,10 @@ Uses boto3. The bucket and credentials are read from environment variables (see 
 | `AWS_SECRET_ACCESS_KEY` | — | AWS credentials |
 | `BOX_CLIENT_ID` | — | Box OAuth app client ID |
 | `BOX_CLIENT_SECRET` | — | Box OAuth app client secret |
+| `STRAPI_SOURCE_URL` | — | Source CMS for `noisezone_alerts_promote_job` (e.g. preprod) |
+| `STRAPI_SOURCE_TOKEN` | — | Read-only Strapi API token of the source CMS |
+| `STRAPI_TARGET_URL` | — | Target CMS (e.g. prod) |
+| `STRAPI_TARGET_TOKEN` | — | Strapi API token of the target CMS: `find`/`findOne`/`create`/`update` on `noisezone-alert` |
 
 Copy `.env.example` to `.env` and fill in the values before running.
 
