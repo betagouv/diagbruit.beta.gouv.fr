@@ -143,4 +143,17 @@ FASTLINE_TERRITORIES: list[FastlineTerritory] = [
             FastlineFile("N_BRUIT_ZBR_INFRA_ROUTE_A_LD_090.shp", "R", "A", "LD"),
         ],
     ),
+    FastlineTerritory(
+        dept="031",
+        campaign="2022",
+        box_folder_id="444996476634",
+        db_value_from="category",
+        label_from="nomroute",
+        files=[
+            FastlineFile("N_BRUIT_ZBR_INFRA_ASF_C_LN_S_031.shp", "R", "C", "LN"),
+            FastlineFile("N_BRUIT_ZBR_INFRA_ASF_C_LD_S_031.shp", "R", "C", "LD"),
+            FastlineFile("N_BRUIT_ZBR_INFRA_ASF_A_LN_S_031.shp", "R", "A", "LN"),
+            FastlineFile("N_BRUIT_ZBR_INFRA_ASF_A_Ld_S_031.shp", "R", "A", "Ld"),
+        ],
+    ),
 ]

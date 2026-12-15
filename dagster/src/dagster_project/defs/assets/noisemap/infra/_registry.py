@@ -77,4 +77,9 @@ INFRA_TERRITORIES: list[InfraTerritory] = [
         campaign="2022",
         box_folder_id="388256505529"
     ),
+    InfraTerritory(
+        dept="031",
+        campaign="2022",
+        box_folder_id="388256111249"
+    ),
 ]
