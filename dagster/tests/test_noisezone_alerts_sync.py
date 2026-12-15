@@ -37,8 +37,23 @@ def alert(slug, document_id=None, **overrides):
 
 def test_normalize_ignores_html_formatting_whitespace():
     assert normalize("<p>\n  Zone   calme\n</p>\n<ul>\n <li>a</li></ul>") == (
-        "<p> Zone calme </p><ul><li>a</li></ul>"
+        "<p>Zone calme</p><ul><li>a</li></ul>"
     )
+
+
+def test_normalize_keeps_whitespace_between_inline_tags():
+    assert normalize("<strong>Zone</strong>\n  <em>calme</em>") == (
+        "<strong>Zone</strong> <em>calme</em>"
+    )
+    assert normalize("<strong>Zone</strong> <em>calme</em>") != normalize(
+        "<strong>Zone</strong><em>calme</em>"
+    )
+
+
+def test_changed_fields_sees_a_space_added_between_inline_tags():
+    source = {"content": "<p><strong>Zone</strong> <em>calme</em></p>"}
+    target = {"content": "<p>\n  <strong>Zone</strong><em>calme</em>\n</p>"}
+    assert changed_fields(source, target) == ("content",)
 
 
 def test_normalize_treats_none_as_empty():

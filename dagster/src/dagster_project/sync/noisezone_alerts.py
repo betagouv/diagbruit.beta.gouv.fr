@@ -24,7 +24,12 @@ REQUIRED_FIELDS = ("source", "reference", "label")
 ALLOWED_LABELS = frozenset({"ZONE SOUMISE AU BRUIT", "ZONE CALME"})
 
 _URL_RE = re.compile(r"""https?://[^\s"'<>)\]]+""", re.IGNORECASE)
-_BETWEEN_TAGS_WS_RE = re.compile(r">\s+<")
+
+_BLOCK_TAG_WS_RE = re.compile(
+    r"\s*(</?(?:p|div|ul|ol|li|h[1-6]|blockquote|figure|figcaption|table|thead"
+    r"|tbody|tfoot|tr|td|th|br|hr)\b[^>]*>)\s*",
+    re.IGNORECASE,
+)
 _WS_RE = re.compile(r"\s+")
 
 
@@ -72,12 +77,15 @@ def normalize(value: Any) -> str:
     """Comparable form of a field: None → "", HTML whitespace collapsed.
 
     CKEditor re-serialises HTML (indentation, line breaks), so two contents
-    that render the same must not be reported as a change.
+    that render the same must not be reported as a change. Only whitespace
+    around block-level tags is dropped: between inline tags it is rendered
+    (`<strong>Zone</strong> <em>calme</em>` ≠ `…</strong><em>…`), so there it
+    is collapsed to one space but kept.
     """
     if value is None:
         return ""
     text = str(value).strip()
-    text = _BETWEEN_TAGS_WS_RE.sub("><", text)
+    text = _BLOCK_TAG_WS_RE.sub(r"\1", text)
     return _WS_RE.sub(" ", text)
 
 
