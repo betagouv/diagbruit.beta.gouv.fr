@@ -9,6 +9,11 @@ class AggloFile:
     typesource: str = ""  # "F" | "I" | "R" | "A"
     cbstype: str = ""  # "A" | "C"
     indicetype: str = ""  # "LD" | "LN"
+    # Per-file overrides of the territory-level *_from columns, for territories whose
+    # files don't share the same columns (e.g. Toulouse: fer vs routier).
+    legende_from: str = ""
+    kind_from: str = ""
+    acoustic_noisemap_kind_from: str = ""
 
 
 @dataclass(frozen=True)
@@ -18,7 +23,7 @@ class AggloTerritory:
     annee: str  # value written into the `annee` mapping column
     campaign: str  # value used in S3 path partition campaign={campaign}
     box_folder_id: str
-    legende_from: str  # source column name mapped onto `legende`
+    legende_from: str  # source column name mapped onto `legende` (AggloFile.legende_from overrides it)
     files: list[AggloFile]
     kind_from: str = ""  # if set, read `kind` from this source column instead of AggloFile.typesource
     acoustic_noisemap_kind_from: str = ""  # if set, read `acoustic_noisemap_kind` from this source column instead of AggloFile.cbstype
@@ -234,6 +239,21 @@ AGGLO_TERRITORIES: list[AggloTerritory] = [
             AggloFile("EMS_2022_Route_A_Ln.shp", "R", "A", "LN"),
             AggloFile("EMS_2022_Route_C_Lden.shp", "R", "C", "LD"),
             AggloFile("EMS_2022_Route_C_Ln.shp", "R", "C", "LN"),
+        ],
+    ),
+    AggloTerritory(
+        slug="toulouse-metropole",
+        dept="031",
+        annee="2022",
+        campaign="2022",  
+        box_folder_id="444992517050", 
+        legende_from="",
+        acoustic_noisemap_kind_from="cbstype",
+        files=[
+            AggloFile("isoph-fer-lden.geojson", typesource="F", indicetype="LD", legende_from="db"),
+            AggloFile("isoph-fer-ln.geojson", typesource="F", indicetype="LN", legende_from="db"),
+            AggloFile("isoph-routier-lden.geojson", indicetype="LD", legende_from="category", kind_from="source"),
+            AggloFile("isoph-routier-ln.geojson", indicetype="LN", legende_from="category", kind_from="source"),
         ],
     ),
 ]

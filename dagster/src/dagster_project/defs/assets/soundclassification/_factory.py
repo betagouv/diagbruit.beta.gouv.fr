@@ -95,6 +95,18 @@ def _mode_mapping(t: SoundclassificationTerritory, src: SoundclassificationSourc
     }
 
 
+def sources_by_mode(t: SoundclassificationTerritory) -> dict[str, list[SoundclassificationSource]]:
+    """Group a territory's sources by mode (a mode may have several files, e.g. 031).
+
+    Each mode has a single S3 prefix and a single mapping.json, so its files must be
+    uploaded, mapped and landed together.
+    """
+    grouped: dict[str, list[SoundclassificationSource]] = {}
+    for src in t.sources:
+        grouped.setdefault(src.mode, []).append(src)
+    return grouped
+
+
 def build_territory_mapping(t: SoundclassificationTerritory) -> list[dict]:
     """Return the full list of file mappings for a territory (one entry per source)."""
     return [{"name": src.file, "mapping": _mode_mapping(t, src)} for src in t.sources]
@@ -120,21 +132,22 @@ def launch_from_box(context: AssetExecutionContext, t: SoundclassificationTerrit
         mode_count = 0
         all_mappings: dict[str, list] = {}
 
-        for src in t.sources:
-            path = s3_prefix(t.dept, t.campaign, src.mode)
+        for mode, mode_sources in sources_by_mode(t).items():
+            path = s3_prefix(t.dept, t.campaign, mode)
             source_prefix = path + "_source/"
 
             mode_sha256: dict[str, str] = {}
             mapping_entries = []
 
-            for local_file in local_dir.iterdir():
-                if not local_file.is_file() or local_file.stem != src.file_stem:
-                    continue
-                s3.upload_file(str(local_file), S3_BUCKET, f"{source_prefix}{local_file.name}")
-                context.log.info(f"Uploaded {local_file.name} → s3://{S3_BUCKET}/{source_prefix}{local_file.name}")
-                mode_sha256[local_file.name] = all_sha256[local_file.name]
-                if local_file.suffix == ".shp":
-                    mapping_entries.append({"name": local_file.name, "mapping": _mode_mapping(t, src)})
+            for src in mode_sources:
+                for local_file in local_dir.iterdir():
+                    if not local_file.is_file() or local_file.stem != src.file_stem:
+                        continue
+                    s3.upload_file(str(local_file), S3_BUCKET, f"{source_prefix}{local_file.name}")
+                    context.log.info(f"Uploaded {local_file.name} → s3://{S3_BUCKET}/{source_prefix}{local_file.name}")
+                    mode_sha256[local_file.name] = all_sha256[local_file.name]
+                    if local_file.suffix == ".shp":
+                        mapping_entries.append({"name": local_file.name, "mapping": _mode_mapping(t, src)})
 
             manifest = {
                 "provenance": f"box://folder/{t.box_id}",
@@ -150,9 +163,9 @@ def launch_from_box(context: AssetExecutionContext, t: SoundclassificationTerrit
                 Body=json.dumps(mapping_entries, indent=2), ContentType="application/json",
             )
             context.log.info(
-                f"Mode {src.mode}: {len(mapping_entries)} mapping entries → s3://{S3_BUCKET}/{path}"
+                f"Mode {mode}: {len(mapping_entries)} mapping entries → s3://{S3_BUCKET}/{path}"
             )
-            all_mappings[src.mode] = mapping_entries
+            all_mappings[mode] = mapping_entries
             mode_count += 1
 
     finally:
@@ -171,7 +184,10 @@ def run_landing(context: AssetExecutionContext, t: SoundclassificationTerritory)
     """Download soundclassification files from S3 and ingest into per-mode raw tables."""
     total = {"files_downloaded": 0, "files_ingested": 0, "files_skipped": 0}
 
-    for src in t.sources:
+    # Once per mode: s3_landing clears the dept's rows before ingesting every file
+    # of the mode's mapping.json, so running it per source would keep only one pass.
+    for mode_sources in sources_by_mode(t).values():
+        src = mode_sources[0]
         path = s3_prefix(t.dept, t.campaign, src.mode)
         result = s3_landing(context=context, path=path, db_table=src.db_table, dept=t.dept)
         for key in total:
