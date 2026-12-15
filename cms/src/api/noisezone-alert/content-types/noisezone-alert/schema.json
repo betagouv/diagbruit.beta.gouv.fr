@@ -29,12 +29,11 @@
     },
     "source": {
       "type": "string",
-      "default": "Plan Local d'Urbanisme [Format Lien](url)",
+      "default": "Plan Local d'Urbanisme",
       "required": true
     },
     "reference": {
       "type": "string",
-      "default": "[Format Lien](url)",
       "required": true
     },
     "label": {
