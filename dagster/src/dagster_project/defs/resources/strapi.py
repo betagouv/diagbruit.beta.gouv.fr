@@ -59,7 +59,11 @@ class StrapiResource(ConfigurableResource):
         `filters` uses Strapi's bracket syntax keys, e.g.
         `{"filters[alert_slug][$eq]": "zone-calme"}`.
         """
-        params: dict[str, Any] = {"status": status, **(filters or {})}
+        params: dict[str, Any] = {
+            "status": status,
+            "sort": "documentId:asc",
+            **(filters or {}),
+        }
         for i, field in enumerate(fields or []):
             params[f"fields[{i}]"] = field
 

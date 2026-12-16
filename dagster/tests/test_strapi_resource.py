@@ -53,6 +53,11 @@ def test_list_documents_reads_every_page(strapi, request_mock):
     assert params["fields[0]"] == "alert_slug"
     assert params["pagination[pageSize]"] == 100
     assert [c.kwargs["params"]["pagination[page]"] for c in request_mock.call_args_list] == [1, 2]
+    # Every page uses the same stable sort, or documents may be skipped/duplicated.
+    assert [c.kwargs["params"]["sort"] for c in request_mock.call_args_list] == [
+        "documentId:asc",
+        "documentId:asc",
+    ]
 
 
 def test_page_size_is_capped_to_strapi_max_limit(request_mock):
