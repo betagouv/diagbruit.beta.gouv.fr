@@ -23,6 +23,8 @@ def s3_prefix(t: AggloTerritory) -> str:
 
 
 def _file_mapping(t: AggloTerritory, f: AggloFile) -> dict:
+    kind_from = f.kind_from or t.kind_from
+    noisemap_kind_from = f.acoustic_noisemap_kind_from or t.acoustic_noisemap_kind_from
     return {
         "geometry": True,
         "codedept": {"value": t.dept},
@@ -30,9 +32,9 @@ def _file_mapping(t: AggloTerritory, f: AggloFile) -> dict:
         "campaign": {"value": t.annee},
         "acoustic_producer_kind": {"value": "AGGLO"},
         "noisemap_pipeline": {"value": "AGGLO"},
-        "kind": {"from": t.kind_from} if t.kind_from else {"value": f.typesource},
-        "acoustic_noisemap_kind": {"from": t.acoustic_noisemap_kind_from} if t.acoustic_noisemap_kind_from else {"value": f.cbstype},
-        "acoustic_db_value": {"from": t.legende_from},
+        "kind": {"from": kind_from} if kind_from else {"value": f.typesource},
+        "acoustic_noisemap_kind": {"from": noisemap_kind_from} if noisemap_kind_from else {"value": f.cbstype},
+        "acoustic_db_value": {"from": f.legende_from or t.legende_from},
         "acoustic_time_range": {"value": f.indicetype},
     }
 

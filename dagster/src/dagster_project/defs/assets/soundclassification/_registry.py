@@ -30,6 +30,7 @@ class SoundclassificationSource:
         return Path(self.file).stem
 
 
+
 @dataclass(frozen=True)
 class SoundclassificationTerritory:
     dept: str
@@ -206,6 +207,45 @@ SOUNDCLASSIFICATION_TERRITORIES: list[SoundclassificationTerritory] = [
                                       numero_from="nomtroncon",
                                       acoustic_category_from="categorie",
                                       acoustic_buffer_from="largeur"),
+        ),
+    ),
+    SoundclassificationTerritory(
+        dept="031",
+        campaign="2020",
+        box_id="444989497501",
+        sources=(
+            SoundclassificationSource("Autoroutes_concedees_dep31_v1.shp", mode="routier",
+                                      numero_from="numero",
+                                      acoustic_category_from="cat_bruit",
+                                      acoustic_buffer_from="tampon"),
+            SoundclassificationSource("RD_dep31_v1.shp", mode="routier",
+                                      numero_from="numero",
+                                      acoustic_category_from="cat_bruit",
+                                      acoustic_buffer_from="tampon"),
+            SoundclassificationSource("RNN_dep31_v1.shp", mode="routier",
+                                      numero_from="numero",
+                                      acoustic_category_from="cat_bruit",
+                                      acoustic_buffer_from="tampon"),
+            SoundclassificationSource("VC_HORS_Toulouse_Metropole_dep31_v1.shp", mode="routier",
+                                      numero_from="nom_rue",
+                                      acoustic_category_from="cat_bruit",
+                                      acoustic_buffer_from="tampon"),
+            SoundclassificationSource("Horizon_2038_PROJETS_dep31.shp", mode="routier",
+                                      numero_from="nom_rue",
+                                      acoustic_category_from="cat_bruit",
+                                      acoustic_buffer_from="tampon"),
+            SoundclassificationSource("VC_Toulouse_Metropole_dep31_v1.shp", mode="routier",
+                                      numero_from="nom_rue",
+                                      acoustic_category_from="cat_bruit",
+                                      acoustic_buffer_from="tampon"),
+            SoundclassificationSource("TISSEO_dep31_v1.shp", mode="tramway",
+                                      label_from="nom_rue",
+                                      acoustic_category_from="cat_bruit",
+                                      acoustic_buffer_from="tampon"),
+            SoundclassificationSource("Classement_sonore_VF_2023.shp", mode="fer",
+                                      label_from="ligne",
+                                      acoustic_category_from="categorie",
+                                      acoustic_buffer_from="sect_affec"),
         ),
     ),
 ]

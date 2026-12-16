@@ -15,6 +15,14 @@ from dagster_project.io.s3 import S3_BUCKET, download_extract_upload, download_f
 
 from dagster_project.defs.resources.box import BoxResource
 
+SHAPEFILE_EXTENSIONS = (".shp",)
+GEOJSON_EXTENSIONS = (".geojson", ".json")
+VECTOR_EXTENSIONS = SHAPEFILE_EXTENSIONS + GEOJSON_EXTENSIONS
+
+
+def is_vector_file(name: str, extensions: tuple[str, ...] = VECTOR_EXTENSIONS) -> bool:
+    return name.lower().endswith(extensions)
+
 
 def _delete_dept_rows(
     context: AssetExecutionContext,
@@ -204,16 +212,24 @@ def s3_landing(
         "files_skipped": MetadataValue.int(skipped),
     })
 
+def _format_label(name: str) -> str:
+    return "GeoJSON" if is_vector_file(name, GEOJSON_EXTENSIONS) else "shapefile"
+
+
 def _box_walk(client, folder_id: str, local_dir, source_prefix: str, context: AssetExecutionContext) -> tuple[dict, list[str]]:
-    """Recursively download all files in a Box folder tree to local_dir and upload to S3."""
+    """Recursively download all files in a Box folder tree to local_dir and upload to S3.
+
+    Returns the sha256 of every file and the names of the vector files
+    (.shp, .geojson, .json) found.
+    """
     sha256 = {}
-    shp_files = []
+    vector_files = []
     items = client.folders.get_folder_items(folder_id)
     for item in items.entries:
         if item.type == "folder":
-            sub_sha256, sub_shp = _box_walk(client, item.id, local_dir, source_prefix, context)
+            sub_sha256, sub_vector = _box_walk(client, item.id, local_dir, source_prefix, context)
             sha256.update(sub_sha256)
-            shp_files.extend(sub_shp)
+            vector_files.extend(sub_vector)
         elif item.type == "file":
             context.log.info(f"Downloading {item.name} from Box")
             stream = client.downloads.download_file(item.id)
@@ -223,12 +239,20 @@ def _box_walk(client, folder_id: str, local_dir, source_prefix: str, context: As
             sha256[item.name] = hashlib.sha256(content).hexdigest()
             s3.upload_file(str(local_path), S3_BUCKET, f"{source_prefix}{item.name}")
             context.log.info(f"Uploaded {item.name} → s3://{S3_BUCKET}/{source_prefix}{item.name}")
-            if item.name.lower().endswith(".shp"):
-                shp_files.append(item.name)
-    return sha256, shp_files
+            if is_vector_file(item.name):
+                vector_files.append(item.name)
+    return sha256, vector_files
 
 
 def box_to_s3_launcher(context: AssetExecutionContext, path: str, box: BoxResource, type:str, dept:str, folder_id: str, mapping: list[dict] | None = None, callback: Callable[..., dict] = rename_infra):
+    # Format check up front, before downloading anything from Box.
+    if mapping is not None:
+        unsupported = [e["name"] for e in mapping if not is_vector_file(e["name"])]
+        if unsupported:
+            raise ValueError(
+                f"Unsupported file format in the registry (expected {', '.join(VECTOR_EXTENSIONS)}): {unsupported}"
+            )
+
     client = box.get_client()
 
     source_prefix = path + "_source/"
@@ -237,25 +261,31 @@ def box_to_s3_launcher(context: AssetExecutionContext, path: str, box: BoxResour
     local_dir = DAGSTER_ROOT / "ingestion" / "inputs" / f"{type}_{dept}"
     local_dir.mkdir(parents=True, exist_ok=True)
 
-    sha256, shp_files = _box_walk(client, folder_id, local_dir, source_prefix, context)
+    sha256, vector_files = _box_walk(client, folder_id, local_dir, source_prefix, context)
 
-    context.log.info(f"Found {len(shp_files)} .shp file(s): {shp_files}")
+    context.log.info(f"Found {len(vector_files)} vector file(s) (.shp/.geojson/.json): {vector_files}")
     shutil.rmtree(local_dir)
 
     if mapping is not None:
+        # Registry-driven: shapefiles and GeoJSON alike, as long as the registry
+        # names them. A `.json` without mapping entry is most likely metadata, not
+        # a layer: skipped without a warning.
         mapping_index = {entry["name"]: entry for entry in mapping}
         mapping_entries = []
-        for actual_name in shp_files:
+        for actual_name in vector_files:
             entry = mapping_index.get(actual_name) or next(
                 (e for key, e in mapping_index.items() if actual_name.endswith(key)),
                 None,
             )
             if entry is None:
-                context.log.warning(f"No mapping entry for {actual_name!r}, skipping")
+                if not actual_name.lower().endswith(".json"):
+                    context.log.warning(f"No mapping entry for {actual_name!r}, skipping")
                 continue
+            context.log.info(f"Mapped {actual_name} ({_format_label(actual_name)})")
             mapping_entries.append({**entry, "name": actual_name})
     else:
-        mapping_entries = [callback(f) for f in shp_files]
+        # Callback pipelines (infra, fastlines) keep their shapefile-only behaviour.
+        mapping_entries = [callback(f) for f in vector_files if is_vector_file(f, SHAPEFILE_EXTENSIONS)]
     context.log.info(f"Built {len(mapping_entries)} mapping entries")
 
     manifest = {
@@ -299,6 +329,15 @@ def ingest_from_s3_landing(context: AssetExecutionContext, path: str, type: str,
             "files_ingested": MetadataValue.int(0),
         })
 
+    # Guard: every entry must be a format ingest_shapefile can read, checked
+    # before deleting any rows.
+    unsupported = [e["name"] for e in mapping if not is_vector_file(e["name"])]
+    if unsupported:
+        raise ValueError(
+            f"Unsupported file format in s3://{S3_BUCKET}/{mapping_s3_key} "
+            f"(expected {', '.join(VECTOR_EXTENSIONS)}): {unsupported}"
+        )
+
     # Guard: validate mapping target columns against the existing table schema before deleting any rows. 
     # if no guard during mapping mismatch, the function will delete the old data.
     engine = create_engine(db_url())
@@ -327,7 +366,8 @@ def ingest_from_s3_landing(context: AssetExecutionContext, path: str, type: str,
             skipped += 1
             continue
 
-        context.log.info(f"Ingesting {entry['name']} → {db_table}")
+        # ingest_shapefile reads .shp and GeoJSON alike (same mapping, CRS → 2154).
+        context.log.info(f"Ingesting {entry['name']} ({_format_label(entry['name'])}) → {db_table}")
         success = ingest_shapefile(
             str(shp_path),
             db_table,
