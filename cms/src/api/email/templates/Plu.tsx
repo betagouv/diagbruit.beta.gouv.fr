@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Image, Text, View } from "@react-pdf/renderer";
+import { Image, Link, Text, View } from "@react-pdf/renderer";
 import ExposureBadge from "./ExposureBadge";
 import {
   ReferencesBox,
@@ -126,6 +126,34 @@ const parseHtml = (html: string): ReactNode[] => {
   return nodes;
 };
 
+// The url may hold one level of balanced parentheses (`doc_(v2).pdf`); deeper
+// nesting must be encoded (`%28`/`%29`).
+const MARKDOWN_LINK = /\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
+const SAFE_URL = /^(https?:\/\/|mailto:)/i;
+
+const renderMarkdownLinks = (text: string): ReactNode[] => {
+  const nodes: ReactNode[] = [];
+  let last = 0;
+  let m: RegExpExecArray | null;
+  MARKDOWN_LINK.lastIndex = 0;
+  while ((m = MARKDOWN_LINK.exec(text))) {
+    const [raw, label, url] = m;
+    if (m.index > last) nodes.push(text.slice(last, m.index));
+    nodes.push(
+      SAFE_URL.test(url) ? (
+        <Link key={m.index} src={url} style={styles.refLink}>
+          {label}
+        </Link>
+      ) : (
+        label
+      ),
+    );
+    last = m.index + raw.length;
+  }
+  if (last < text.length) nodes.push(text.slice(last));
+  return nodes;
+};
+
 const STRAPI_URL = process.env.STRAPI_URL || "http://localhost:1337";
 const PLU_LOGO = `${STRAPI_URL}/images/location_city.svg`;
 
@@ -133,7 +161,7 @@ const PluCard = ({ zone }: { zone: PluZone }) => (
   <View style={styles.regCard} wrap={false}>
     <View style={styles.badgeRow}>
       <Text style={styles.sourceBadge}>
-        Source : {zone.source || "Plan local d'urbanisme"}
+        Source : {renderMarkdownLinks(zone.source || "Plan local d'urbanisme")}
       </Text>
     </View>
     {parseHtml(zone.content)}
