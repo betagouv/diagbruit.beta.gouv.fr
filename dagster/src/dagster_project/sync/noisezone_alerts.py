@@ -25,6 +25,13 @@ ALLOWED_LABELS = frozenset({"ZONE SOUMISE AU BRUIT", "ZONE CALME"})
 
 _URL_RE = re.compile(r"""https?://[^\s"'<>)\]]+""", re.IGNORECASE)
 
+_HTML_URL_ATTR_RE = re.compile(
+    r"""\b(?:src|href|srcset)\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE
+)
+_MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)\s]+)\)")
+
+_PORTABLE_URL_RE = re.compile(r"^(?:https?://[^/]|mailto:|tel:|#)", re.IGNORECASE)
+
 _BLOCK_TAG_WS_RE = re.compile(
     r"\s*(</?(?:p|div|ul|ol|li|h[1-6]|blockquote|figure|figcaption|table|thead"
     r"|tbody|tfoot|tr|td|th|br|hr)\b[^>]*>)\s*",
@@ -134,8 +141,26 @@ def validate_alert(
             host = (urlparse(url).hostname or "").lower()
             if host in hosts or "preprod" in host or host in {"localhost", "127.0.0.1"}:
                 problems.append(f"`{name}` pointe vers {host} : {url}")
+        for url in _linked_addresses(str(document.get(name) or "")):
+            if not _PORTABLE_URL_RE.match(url):
+                problems.append(
+                    f"`{name}` contient une adresse non absolue (cassée une fois"
+                    f" copiée) : {url}"
+                )
 
     return problems
+
+
+def _linked_addresses(text: str) -> list[str]:
+    """Addresses in `src`/`href`/`srcset` attributes and Markdown links."""
+    addresses: list[str] = []
+    for double, single in _HTML_URL_ATTR_RE.findall(text):
+        value = (double or single).strip()
+        # srcset: "a.png 1x, b.png 2x" → each candidate's URL.
+        candidates = value.split(",") if "," in value and " " in value else [value]
+        addresses.extend(c.split()[0] for c in candidates if c.strip())
+    addresses.extend(_MARKDOWN_LINK_RE.findall(text))
+    return addresses
 
 
 WILDCARD = "*"

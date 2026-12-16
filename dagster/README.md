@@ -221,6 +221,9 @@ Step-by-step walkthrough for non-technical users (in French):
    - a URL to the source CMS host, to a host containing `preprod`, or to
      `localhost` in any copied field (uploads and links that would break once
      copied — fix them in the source first);
+   - an address that is not absolute in an HTML `src`/`href`/`srcset` or a
+     Markdown link (`/uploads/x.png`, `//cms…/x.png`, `[Format Lien](url)`):
+     only `http(s)://`, `mailto:`, `tel:` and `#` survive the copy;
    - a `slugs` entry matching no published source alert (an exact slug that
      is absent or unpublished, a pattern that matches nothing, or a `!`
      exclusion that matches nothing — most likely a typo).

@@ -107,6 +107,38 @@ def test_urls_to_source_cms_or_preprod_are_rejected():
     assert any("source` pointe vers localhost" in p for p in problems)
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "address"),
+    [
+        ("content", '<p>Plan <img src="/uploads/x.png"></p>', "/uploads/x.png"),
+        ("content", "<p>Plan <img src='//cms.example.fr/x.png'></p>", "//cms.example.fr/x.png"),
+        ("content", '<a href="uploads/doc.pdf">doc</a>', "uploads/doc.pdf"),
+        ("content", '<p>Plan <img srcset="/a.png 1x, https://ok.fr/b.png 2x"></p>', "/a.png"),
+        ("reference", "[Règlement](/uploads/doc.pdf)", "/uploads/doc.pdf"),
+        ("source", "Plan Local d'Urbanisme [Format Lien](url)", "url"),
+    ],
+)
+def test_relative_addresses_are_rejected(field, value, address):
+    problems = validate_alert(alert("a", **{field: value}))
+    assert problems == [
+        f"`{field}` contient une adresse non absolue (cassée une fois copiée)"
+        f" : {address}"
+    ]
+
+
+def test_portable_addresses_are_fine():
+    doc = alert(
+        "a",
+        content=(
+            '<p><a href="https://www.lille.fr/plu.pdf">PLU</a>'
+            ' <a href="mailto:urba@lille.fr">mail</a> <a href="#haut">haut</a>'
+            ' <img srcset="https://ok.fr/a.png 1x, https://ok.fr/b.png 2x"></p>'
+        ),
+        reference="[PLU](https://www.lille.fr/plu.pdf)",
+    )
+    assert validate_alert(doc) == []
+
+
 def test_external_links_are_fine():
     doc = alert("a", reference="[PLU](https://www.lille.fr/plu.pdf)")
     assert validate_alert(doc, forbidden_hosts=["cms-source.example.fr"]) == []
