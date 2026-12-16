@@ -227,10 +227,12 @@ Step-by-step walkthrough for non-technical users (in French):
    - a `slugs` entry matching no published source alert (an exact slug that
      is absent or unpublished, a pattern that matches nothing, or a `!`
      exclusion that matches nothing — most likely a typo).
-5. Reports, with `check_noisezone_db`, the `alert_slug` values of
-   `public.noisezone` (database `DB_*`) without a published alert on the
-   target, now and after the run. Informative only: if the DB is unreachable,
-   the report says so and the run goes on.
+5. Reports, with `check_noisezone_db`, the `public.noisezone` polygons
+   (database `DB_*`) whose `alert_slug` has no published alert on the target,
+   now and after the run: totals in polygons and slugs, then the number of
+   polygons per missing slug. The summary is also logged as one console line
+   (a warning when polygons remain uncovered). Informative only: if the DB is
+   unreachable, the report says so and the run goes on.
 6. Prints the report (Markdown) in the logs and stores it in the run metadata
    (Dagster UI → run → `promote_noisezone_alerts` → output metadata).
 7. **Only when `dry_run: false`** and there is something to write:

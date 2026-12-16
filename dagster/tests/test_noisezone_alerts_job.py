@@ -291,28 +291,50 @@ def test_nothing_to_write_skips_the_backup(s3_put):
     s3_put.assert_not_called()
 
 
-def _engine_with_noisezone_slugs(slugs):
+def _engine_with_noisezone_polygons(polygons_per_slug):
     engine = MagicMock()
     conn = engine.connect.return_value.__enter__.return_value
-    conn.execute.return_value.scalars.return_value = iter(slugs)
+    conn.execute.return_value.all.return_value = list(polygons_per_slug.items())
     return engine
+
+
+def _report(result):
+    output_event = next(e for e in result.all_node_events if e.event_type_value == "STEP_OUTPUT")
+    return output_event.event_specific_data.metadata["report"].value
 
 
 @pytest.mark.parametrize(
     "source_docs, expected_after",
     [
-        ([alert("b")], "0 après ce run"),  # publishable → covered after the run
-        ([alert("b", label="NOPE")], "1 après ce run"),  # blocked → nothing written
+        # publishable → covered after the run
+        ([alert("b")], "0 polygones (0 slugs) après ce run"),
+        # blocked → nothing written
+        ([alert("b", label="NOPE")], "3 polygones (1 slugs) après ce run"),
     ],
 )
 def test_coverage_after_run_ignores_blocked_writes(s3_put, source_docs, expected_after):
     source, target = make(source_docs, [], target_published=[])
-    engine = _engine_with_noisezone_slugs(["b"])
+    engine = _engine_with_noisezone_polygons({"b": 3})
 
     with patch.object(job_module, "create_engine", return_value=engine):
         result = run(source, target, publish=True)  # dry-run: report only
 
-    output_event = next(e for e in result.all_node_events if e.event_type_value == "STEP_OUTPUT")
-    report = output_event.event_specific_data.metadata["report"].value
-    assert "1 aujourd'hui" in report
+    report = _report(result)
+    assert "3 polygones (1 slugs) aujourd'hui" in report
     assert expected_after in report
+
+
+def test_coverage_counts_polygons_per_missing_slug(s3_put):
+    source, target = make([], [], target_published=[alert("a", "tgta")])
+    engine = _engine_with_noisezone_polygons({"a": 2, "b": 3, "c": 1, None: 4})
+
+    with patch.object(job_module, "create_engine", return_value=engine):
+        result = run(source, target)
+
+    report = _report(result)
+    assert "10 polygones (3 slugs) dans la base" in report
+    assert "4 polygones (2 slugs) aujourd'hui, 4 polygones (2 slugs) après ce run" in report
+    assert "4 polygones sans `alert_slug`" in report
+    assert "- `b` : 3 polygones" in report
+    assert "- `c` : 1 polygones" in report
+    assert "`a`" not in report.split("### Couverture")[1]

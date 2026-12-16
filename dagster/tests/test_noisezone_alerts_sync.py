@@ -11,6 +11,7 @@ from dagster_project.sync.noisezone_alerts import (
     changed_fields,
     normalize,
     render_report,
+    polygons_without_alert,
     slugs_without_alert,
     validate_alert,
 )
@@ -307,6 +308,11 @@ def test_document_without_slug_cannot_be_planned():
 
 def test_slugs_without_alert():
     assert slugs_without_alert(["a", "b", None, "c", "b"], ["a", "c"]) == ["b"]
+
+
+def test_polygons_without_alert_counts_per_missing_slug():
+    polygons = {"c": 1, "a": 2, "b": 5, None: 7}
+    assert polygons_without_alert(polygons, ["a"]) == {"b": 5, "c": 1}
 
 
 def test_report_lists_blocking_problems_and_writes():

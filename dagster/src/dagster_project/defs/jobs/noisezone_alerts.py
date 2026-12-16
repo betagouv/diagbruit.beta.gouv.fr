@@ -39,7 +39,7 @@ from dagster_project.sync.noisezone_alerts import (
     build_plan,
     render_report,
     missing_reason,
-    slugs_without_alert,
+    polygons_without_alert,
 )
 
 BACKUP_PREFIX = "noisezone_alerts/backups/"
@@ -206,35 +206,61 @@ def _noisezone_coverage_section(
     published_slugs: set[str],
     publish: bool,
 ) -> str:
-    """Slugs of `public.noisezone` (DB_HOST) without a published alert on the
-    target, now and once this run is applied. Informative only: never blocks."""
+    """Polygons of `public.noisezone` (DB_HOST) whose slug has no published
+    alert on the target, now and once this run is applied, per slug.
+    Informative only: never blocks."""
     try:
         engine = create_engine(db_url())
         with engine.connect() as conn:
             rows = conn.execute(
-                text("SELECT DISTINCT alert_slug FROM public.noisezone")
-            ).scalars()
-            noisezone_slugs = list(rows)
+                text(
+                    "SELECT alert_slug, count(*) FROM public.noisezone"
+                    " GROUP BY alert_slug"
+                )
+            ).all()
         engine.dispose()
     except Exception as err:  # the copy itself does not need the DB
         context.log.warning(f"Could not read public.noisezone: {err.__class__.__name__}")
         return "\n\n### Couverture `public.noisezone`\n_Non vérifiée (base inaccessible)._"
 
-    missing_now = slugs_without_alert(noisezone_slugs, published_slugs)
+    polygons_per_slug: dict[str | None, int] = {slug: int(n) for slug, n in rows}
+    total_polygons = sum(polygons_per_slug.values())
+    without_slug = polygons_per_slug.get(None, 0)
+    slug_count = sum(1 for slug in polygons_per_slug if slug)
+
+    missing_now = polygons_without_alert(polygons_per_slug, published_slugs)
     # A blocked run writes nothing; drafts don't count as published.
     written = set() if plan.is_blocked or not publish else {w.slug for w in plan.writes}
-    after = published_slugs | written
-    missing_after = slugs_without_alert(noisezone_slugs, after)
+    missing_after = polygons_without_alert(polygons_per_slug, published_slugs | written)
+
+    def _count(missing: dict[str, int]) -> str:
+        return f"{sum(missing.values())} polygones ({len(missing)} slugs)"
+
+    summary = (
+        f"public.noisezone : {total_polygons} polygones, {slug_count} slugs ; "
+        f"sans alerte publiée en cible : {_count(missing_now)} aujourd'hui, "
+        f"{_count(missing_after)} après ce run"
+    )
+    if without_slug:
+        summary += f" ; {without_slug} polygones sans alert_slug"
+    # One explicit console line, plus the per-slug list, on top of the report.
+    log = context.log.warning if missing_after else context.log.info
+    log(
+        summary
+        + "".join(f"\n  - {slug} : {n} polygones" for slug, n in missing_after.items())
+    )
 
     lines = [
         "",
         "",
         "### Couverture `public.noisezone`",
-        f"{len(set(filter(None, noisezone_slugs)))} slugs dans la base ; "
-        f"sans alerte publiée en cible : {len(missing_now)} aujourd'hui, "
-        f"{len(missing_after)} après ce run.",
+        f"{total_polygons} polygones ({slug_count} slugs) dans la base ; "
+        f"sans alerte publiée en cible : {_count(missing_now)} aujourd'hui, "
+        f"{_count(missing_after)} après ce run.",
     ]
-    lines += [f"- `{slug}`" for slug in missing_after]
+    if without_slug:
+        lines.append(f"{without_slug} polygones sans `alert_slug` (ignorés).")
+    lines += [f"- `{slug}` : {n} polygones" for slug, n in missing_after.items()]
     return "\n".join(lines)
 
 

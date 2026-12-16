@@ -331,6 +331,15 @@ def slugs_without_alert(
     return sorted(set(filter(None, noisezone_slugs)) - set(alert_slugs))
 
 
+def polygons_without_alert(
+    polygons_per_slug: dict[str | None, int], alert_slugs: Iterable[str]
+) -> dict[str, int]:
+    """Number of `public.noisezone` polygons per slug that has no alert, sorted
+    by slug. Polygons without slug (None key) are not counted here."""
+    missing = set(slugs_without_alert(polygons_per_slug, alert_slugs))
+    return {slug: polygons_per_slug[slug] for slug in sorted(missing)}
+
+
 def render_report(
     plan: SyncPlan,
     *,
