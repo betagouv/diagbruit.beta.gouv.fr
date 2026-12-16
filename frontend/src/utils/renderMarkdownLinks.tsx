@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 
-const MARKDOWN_LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+const MARKDOWN_LINK = /\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
 
 const SAFE_URL = /^(https?:\/\/|mailto:)/i;
 

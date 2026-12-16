@@ -115,6 +115,7 @@ def test_urls_to_source_cms_or_preprod_are_rejected():
         ("content", '<a href="uploads/doc.pdf">doc</a>', "uploads/doc.pdf"),
         ("content", '<p>Plan <img srcset="/a.png 1x, https://ok.fr/b.png 2x"></p>', "/a.png"),
         ("reference", "[Règlement](/uploads/doc.pdf)", "/uploads/doc.pdf"),
+        ("reference", "[Arrêté](/uploads/doc_(v2).pdf)", "/uploads/doc_(v2).pdf"),
         ("source", "Plan Local d'Urbanisme [Format Lien](url)", "url"),
     ],
 )

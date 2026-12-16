@@ -126,7 +126,9 @@ const parseHtml = (html: string): ReactNode[] => {
   return nodes;
 };
 
-const MARKDOWN_LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+// The url may hold one level of balanced parentheses (`doc_(v2).pdf`); deeper
+// nesting must be encoded (`%28`/`%29`).
+const MARKDOWN_LINK = /\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
 const SAFE_URL = /^(https?:\/\/|mailto:)/i;
 
 const renderMarkdownLinks = (text: string): ReactNode[] => {

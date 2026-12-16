@@ -28,7 +28,8 @@ _URL_RE = re.compile(r"""https?://[^\s"'<>)\]]+""", re.IGNORECASE)
 _HTML_URL_ATTR_RE = re.compile(
     r"""\b(?:src|href|srcset)\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.IGNORECASE
 )
-_MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)\s]+)\)")
+
+_MARKDOWN_LINK_RE = re.compile(r"\[[^\]]+\]\(((?:[^()\s]|\([^()\s]*\))+)\)")
 
 _PORTABLE_URL_RE = re.compile(r"^(?:https?://[^/]|mailto:|tel:|#)", re.IGNORECASE)
 
